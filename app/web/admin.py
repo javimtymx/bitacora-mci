@@ -292,11 +292,16 @@ async def guardar_parametros(request: Request, db: Session = Depends(get_db), u:
 # ---------------------------------------------------------------- catálogo estratégico
 
 @router.get("/catalogo")
-def ver_catalogo(request: Request, db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
-    mcis = list(db.scalars(select(Mci).order_by(Mci.area_id, Mci.nombre)))
+def ver_catalogo(request: Request, borradas: bool = False, db: Session = Depends(get_db),
+                 u: Usuario = Depends(requiere_direccion)):
+    todas = list(db.scalars(select(Mci).order_by(Mci.area_id, Mci.nombre)))
+    # las MCI borradas (y las medidas retiradas) solo se ven con «Ver borradas»
+    mcis = todas if borradas else [m for m in todas if m.activo]
+    n_borradas = sum(1 for m in todas if not m.activo) + sum(1 for m in mcis for p in m.predictivas if not p.activo)
     datos = ventas_auto.Datos(db)
     resumenes = {m.id: ventas_auto.resumen(db, m, datos) for m in mcis}
     return render(request, "admin_catalogo.html", u, "admin", mcis=mcis, areas=_areas(db), resumenes=resumenes,
+                  borradas=borradas, n_borradas=n_borradas,
                   fuentes=ventas_auto.FUENTES,
                   usuarios=list(db.scalars(select(Usuario).where(Usuario.activo.is_(True)).order_by(Usuario.nombre))),
                   vigente=catalogo.version_vigente)
@@ -389,7 +394,7 @@ def reactivar_mci(mid: int, request: Request, db: Session = Depends(get_db), u: 
     auditar(db, "activar", "mci", m.id, u.id)
     db.commit()
     flash(request, f"La MCI «{m.nombre}» volvió al tablero.")
-    return ir("/admin/catalogo")
+    return ir("/admin/catalogo?borradas=1")
 
 
 @router.post("/predictivas")
@@ -435,6 +440,9 @@ def activo_predictiva(pid: int, request: Request, motivo: str = Form(...), db: S
     p.activo = not p.activo
     auditar(db, "activar" if p.activo else "retirar", "predictiva", p.id, u.id, motivo=motivo)
     db.commit()
+    if p.activo:
+        return ir("/admin/catalogo?borradas=1")
+    flash(request, f"Se retiró «{p.nombre}». Para verla o reactivarla marca «Ver borradas».")
     return ir("/admin/catalogo")
 
 

@@ -655,7 +655,9 @@ def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
     assert db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_(vm)))  # el historial se conserva
     assert db.scalar(select(Auditoria).where(Auditoria.accion == "retirar", Auditoria.entidad == "mci"))
     assert f'name="valor_{m.id}"' not in admin.get(volver).text
-    assert "Reactivar" in admin.get("/admin/catalogo").text
+    cat = admin.get("/admin/catalogo").text
+    assert f"/admin/mci/{m.id}/reactivar" not in cat and "Ver borradas (" in cat  # oculta salvo con «Ver borradas»
+    assert f"/admin/mci/{m.id}/reactivar" in admin.get("/admin/catalogo?borradas=1").text
     admin.post(f"/admin/mci/{m.id}/reactivar")
     db.expire_all()
     assert db.get(Mci, m.id).activo

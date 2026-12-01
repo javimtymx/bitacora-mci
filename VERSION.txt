@@ -1,2 +1,2 @@
-d3c5ead Tablero de tareas: meta y situación actual en MCI y palancas, lápiz de captura rápida y borrar MCI (solo admin)
-2026-12-01 15:00:39 -0600
+705f358 Catálogo estratégico: las MCI borradas y medidas retiradas solo se ven con «Ver borradas»
+2026-12-01 15:15:37 -0600

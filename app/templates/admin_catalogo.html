@@ -3,7 +3,8 @@
 {% block content %}
 <div class="top"><h1>Configuración</h1><div class="row"><button class="btn soft" data-open="n-area">Nueva área</button><button class="btn yellow" data-open="n-mci">{{ icon('plus') }}Nueva MCI</button></div></div>
 {% include "_admin_tabs.html" %}
-<span class="muted">Las metas no se editan: un cambio crea una versión nueva con vigencia y motivo. Los compromisos quedan ligados a la versión con la que se midieron.</span>
+<div class="row between" style="gap:12px;flex-wrap:wrap"><span class="muted">Las metas no se editan: un cambio crea una versión nueva con vigencia y motivo. Los compromisos quedan ligados a la versión con la que se midieron.</span>
+  <form method="get" action="/admin/catalogo"><label class="check small"><input type="checkbox" name="borradas" value="1" {{ 'checked' if borradas }} onchange="this.form.submit()">Ver borradas{% if n_borradas %} ({{ n_borradas }}){% endif %}</label></form></div>
 {% for m in mcis %}{% set v = vigente(m.versiones) %}
 <section class="card pad" {{ 'style=opacity:.6' if not m.activo }}>
   <div class="row between"><div class="col" style="gap:2px"><span class="muted small">{{ m.area.nombre }} · {{ m.clave }}{% if m.dueno %} · dueño: {{ m.dueno.nombre }}{% endif %}</span><h2>{{ m.nombre }}{% if not m.activo %} <span class="tag n">borrada</span>{% endif %}</h2></div>
@@ -14,7 +15,7 @@
   {% if m.versiones|length > 1 %}<details class="small"><summary>Historial de la meta ({{ m.versiones|length }} versiones)</summary>
     <ul>{% for x in m.versiones|reverse %}<li>v{{ x.version }} · {{ x.meta }} {{ x.unidad }} · {{ fmt_fecha(x.vigente_desde) }} – {{ fmt_fecha(x.vigente_hasta) }} · {{ x.motivo_cambio }}</li>{% endfor %}</ul></details>{% endif %}
   <div class="tbl"><table><thead><tr><th>Medida predictiva</th><th>Versión vigente</th><th>Meta semanal</th><th>Fuente</th><th>Desde</th><th></th></tr></thead><tbody>
-  {% for p in m.predictivas %}{% set pv = vigente(p.versiones) %}<tr class="{{ '' if p.activo else 'hl' }}">
+  {% for p in m.predictivas if p.activo or borradas %}{% set pv = vigente(p.versiones) %}<tr class="{{ '' if p.activo else 'hl' }}">
     <td><b>{{ p.nombre }}</b>{% if not p.activo %} <span class="tag n">retirada</span>{% endif %}<div class="muted small">{{ pv.descripcion if pv }}</div></td>
     <td>v{{ pv.version if pv }}</td><td>{{ valor(pv.meta_semanal, pv.unidad, 2) if pv and pv.meta_semanal is not none else '—' }}</td><td>{{ pv.fuente if pv }}</td><td>{{ fmt_fecha(pv.vigente_desde) if pv }}</td>
     <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm soft" data-open="v-pred-{{ p.id }}">Nueva versión</button>
