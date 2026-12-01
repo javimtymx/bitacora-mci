@@ -93,7 +93,7 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
     ideas = list(db.scalars(select(Idea).where(Idea.area_id == area.id, Idea.creado >= utcnow() - _td(days=90))
                             .order_by(Idea.actualizado.desc())))
     d = diagnostico.ultimo(db, area.id)
-    return {"tablero": _tablero_tareas(db, area, preds, comps, abiertos), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
+    return {"tablero": _tablero_tareas(db, area, preds, comps, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
             "abiertos": abiertos, "pendientes_sem": {c.semana for c in abiertos},
             "temas": sorted(temas.items(), key=lambda x: -x[1])[:5], "tipos": sorted(tipos.items(), key=lambda x: -x[1][0]),
             "n_ses": n_ses, "ideas": ideas[:5], "ideas_estado": {k: sum(1 for i in ideas if i.estado == k)
@@ -109,7 +109,14 @@ def _resumen_grupo(cs, estados) -> dict:
     return rs.resumen_grupo(cs, estados)
 
 
-def _tablero_tareas(db: Session, area: Area, preds, comps, abiertos) -> list[dict]:
+def _valor_periodo(db: Session, tipo: str, versiones, periodo: str):
+    ids = [x.id for x in versiones]
+    if not ids:
+        return None
+    return db.scalar(select(Medicion).where(Medicion.tipo == tipo, Medicion.version_id.in_(ids), Medicion.periodo == periodo))
+
+
+def _tablero_tareas(db: Session, area: Area, preds, comps, abiertos, sem: str | None = None) -> list[dict]:
     """Vista de tablero (tipo lista de tareas): MCI › grupo por medida predictiva › compromisos › subtareas.
     Entran los abiertos de cualquier semana y lo cerrado de las semanas visibles."""
     from ..services import reporte_semanal as rs
@@ -117,21 +124,31 @@ def _tablero_tareas(db: Session, area: Area, preds, comps, abiertos) -> list[dic
     todos = {c.id: c for c in list(abiertos) + [c for c in comps if c.estado != "cancelado"]}
     estados = {cid: rs.estado(c, excs) for cid, c in todos.items()}
     orden = lambda c: (0 if c.estado == "abierto" else 1, c.fecha_limite, c.id)
+    # lápiz de captura rápida: el valor del mes de la MCI y el de la semana de cada medida predictiva
+    disp = indicadores.semanas(8)
+    sem = sem if sem in disp else disp[-1]
+    mes = indicadores.mes_de(sem)
+    celdas = {p.id: fila[0] for p, _v, fila in indicadores.matriz_predictivas(db, preds, [sem], [])}
     out, i = [], 0
     for m in indicadores.mcis_de(db, area.id):
         grupos = []
         for p in [p for p in preds if p.mci_id == m.id]:
             cs = sorted((c for c in todos.values() if c.predictiva_id == p.id), key=orden)
+            pv = catalogo.version_vigente(p.versiones, indicadores.viernes_de(sem)) or catalogo.version_vigente(p.versiones)
             grupos.append({"pred": p, "color": COLORES_GRUPO[i % len(COLORES_GRUPO)], "comps": cs,
-                           "res": _resumen_grupo(cs, estados)})
+                           "res": _resumen_grupo(cs, estados), "v": pv,
+                           "med": _valor_periodo(db, "predictiva", p.versiones, sem), "celda": celdas.get(p.id)})
             i += 1
-        out.append({"mci": m, "grupos": grupos})
+        mv = catalogo.version_vigente(m.versiones, indicadores.ultimo_dia(mes)) or catalogo.version_vigente(m.versiones)
+        sr = indicadores.serie_mci(db, m, 1, sem)  # situación actual: valor del mes contra lo esperado a la fecha
+        out.append({"mci": m, "grupos": grupos, "v": mv, "auto": ventas_auto.es_auto(m), "pm": sr.actual, "racha": sr.racha,
+                    "med": _valor_periodo(db, "mci", m.versiones, mes), "dec": indicadores.decimales(m)})
     ids_pred = {p.id for p in preds}
     sueltos = sorted((c for c in todos.values() if c.predictiva_id not in ids_pred), key=orden)
     if sueltos:
         out.append({"mci": None, "grupos": [{"pred": None, "color": "#C4C4C4", "comps": sueltos,
                                              "res": _resumen_grupo(sueltos, estados)}]})
-    return {"mcis": out, "estados": estados, "rs": rs}
+    return {"mcis": out, "estados": estados, "rs": rs, "sem": sem, "mes": mes, "puede": _puede_capturar}
 
 
 def _panel_ayf(db: Session, area: Area) -> list:
@@ -323,6 +340,9 @@ async def guardar_captura(request: Request, db: Session = Depends(get_db), u: Us
     db.commit()
     donde = indicadores.nombre_mes(mes).lower() if n_mci else f"la semana {sem[-2:]}"
     flash(request, f"{n} valor(es) guardados para {donde}." if n else "No se capturó ningún valor.")
+    volver = str(form.get("volver") or "")
+    if volver.startswith("/") and not volver.startswith("//"):  # atajo del lápiz: regresa a donde estaba
+        return ir(volver)
     return ir(f"/indicadores/captura?mes={mes}&semana={sem}" + ("#predictivas" if n > n_mci else ""))
 
 

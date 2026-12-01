@@ -149,3 +149,15 @@
   }
   $$("[data-tt-alta]", raiz).forEach((alta) => alta.texto.addEventListener("focus", () => alta.classList.add("activa")));
 })();
+
+/* Lápiz de captura rápida: un solo recuadro abierto a la vez; se cierra al hacer clic fuera o con Esc. */
+(function () {
+  "use strict";
+  function cerrar(salvo) { document.querySelectorAll("details.tt-lapiz[open]").forEach(function (d) { if (d !== salvo) d.open = false; }); }
+  document.addEventListener("click", function (e) { cerrar(e.target.closest("details.tt-lapiz")); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") cerrar(null); });
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d.matches && d.matches("details.tt-lapiz") && d.open) { var i = d.querySelector("input[name^=valor_],input[name^=pred_]"); if (i) i.focus(); }
+  }, true);
+})();

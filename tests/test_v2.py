@@ -39,7 +39,8 @@ def test_captura_y_serie_acumulada(admin, db):
     """La MCI se captura por mes: un valor por mes; recapturar el mismo mes lo reemplaza."""
     m = _mci(db)
     v = m.versiones[-1]
-    v.tipo_meta, v.linea_base, v.fecha_meta = "acumulado", 0, v.vigente_desde + timedelta(days=364)
+    from app.services.util import hoy
+    v.tipo_meta, v.linea_base, v.fecha_meta = "acumulado", 0, hoy() + timedelta(days=364)  # meta a un año: no depende del mes en que corra
     db.commit()
     mes = indicadores.mes_actual()
     r = admin.post("/indicadores/captura", data={"mes": mes, f"valor_{m.id}": "10"}, follow_redirects=False)

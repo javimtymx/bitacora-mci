@@ -102,7 +102,7 @@ def test_agenda_transcripcion_confirma_ejecucion_y_propone_pendientes(admin, db,
     ana_u = _u(db, "ana@onecore.mx")
     a = _agenda(admin, db, responsable_id=ana_u.id, fecha=(hoy() - timedelta(days=1)).isoformat())
     assert "Ejecutada · sin transcripción" in admin.get(f"/clientes/agenda/{a.id}").text
-    assert a.mes == hoy().strftime("%Y-%m") and len(a.puntos) == 3 and a.estado == "programada"
+    assert a.mes == (hoy() - timedelta(days=1)).strftime("%Y-%m") and len(a.puntos) == 3 and a.estado == "programada"
     html = admin.get(f"/clientes/agenda?mes={a.mes}").text
     assert "Manufacturas del Norte" in html and "Ejecutada · sin transcripción" in html and "Sin minuta" in html
     fake.respuestas = [{

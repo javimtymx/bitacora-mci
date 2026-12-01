@@ -24,7 +24,7 @@ from ..services import catalogo, cfdi, correo, parametros, ventas_auto
 from ..services.util import auditar
 from ..config import get_settings
 from ..services import accesos
-from .base import flash, hash_password, ir, render, requiere_direccion, OptInt, OptFloat, OptDate
+from .base import flash, hash_password, ir, render, requiere_direccion, usuario_actual, OptInt, OptFloat, OptDate
 
 router = APIRouter(prefix="/admin")
 
@@ -353,6 +353,42 @@ def version_mci(mid: int, request: Request, descripcion: str = Form(...), meta: 
     db.commit()
     ventas_auto.medir(db)
     flash(request, "Nueva versión de la MCI registrada; el histórico conserva la meta anterior.")
+    return ir("/admin/catalogo")
+
+
+@router.post("/mci/{mid}/retirar")
+def retirar_mci(mid: int, request: Request, motivo: str = Form(""), confirmo: str = Form(""), volver: str = Form(""),
+                db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """Borrar una MCI (solo administrador). No se borra de la base: queda inactiva con motivo, junto con su historial de
+    mediciones, compromisos y evidencias, y se puede reactivar desde el catálogo."""
+    if u.rol != "admin":
+        raise HTTPException(403, "Solo el administrador puede borrar una MCI.")
+    m = db.get(Mci, mid)
+    if not m:
+        raise HTTPException(404)
+    destino = volver if volver.startswith("/") and not volver.startswith("//") else "/admin/catalogo"
+    motivo = motivo.strip()
+    if len(motivo) < 5 or not confirmo:
+        flash(request, "Para borrar la MCI escribe el motivo y marca la confirmación.", "error")
+        return ir(destino)
+    m.activo = False
+    auditar(db, "retirar", "mci", m.id, u.id, motivo=motivo[:300], nombre=m.nombre)
+    db.commit()
+    flash(request, f"Se borró la MCI «{m.nombre}». Su historial se conserva y se puede reactivar en Configurar › Catálogo.")
+    return ir(destino)
+
+
+@router.post("/mci/{mid}/reactivar")
+def reactivar_mci(mid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    if u.rol != "admin":
+        raise HTTPException(403, "Solo el administrador puede reactivar una MCI.")
+    m = db.get(Mci, mid)
+    if not m:
+        raise HTTPException(404)
+    m.activo = True
+    auditar(db, "activar", "mci", m.id, u.id)
+    db.commit()
+    flash(request, f"La MCI «{m.nombre}» volvió al tablero.")
     return ir("/admin/catalogo")
 
 

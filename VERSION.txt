@@ -1,2 +1,2 @@
-f528a50 Modal del factor: «OneCore sí lo hace» arriba y en cada competidor que nos gana
-2026-11-26 18:09:23 -0600
+d3c5ead Tablero de tareas: meta y situación actual en MCI y palancas, lápiz de captura rápida y borrar MCI (solo admin)
+2026-12-01 15:00:39 -0600

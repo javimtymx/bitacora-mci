@@ -606,3 +606,56 @@ def test_marca_de_sospecha_en_tablero_y_pdf_en_visor(admin, db):
     assert 'id="rp-sosp"' in html and "/static/vendor/pdfjs/" in admin.get("/static/js/visor_evidencias.js").text
     assert admin.get("/static/vendor/pdfjs/pdf.min.js").status_code == 200
     assert "data-sospecha" in admin.get("/semanal?tipo=todo").text
+
+
+def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
+    from app.models import Area, Auditoria, Mci, Medicion, Predictiva
+    from app.services import indicadores, ventas_auto
+    yo = _u(db, "mcoronado@onecore.mx")
+    m = next(x for x in indicadores.mcis_de(db) if not ventas_auto.es_auto(x) and x.predictivas
+             and (x.dueno_id == yo.id or (yo.rol == "lider" and yo.area_id == x.area_id)))
+    p = next(x for x in m.predictivas if x.activo)
+    a = db.get(Area, m.area_id)
+    html = manuel.get(f"/?area={a.clave}").text
+    assert f'name="valor_{m.id}"' in html and f'name="pred_{p.id}"' in html and "sin capturar" in html
+    assert f"/admin/mci/{m.id}/retirar" not in html  # el botón de borrar es solo del administrador
+    sem = html.split('name="semana" value="')[1].split('"')[0]
+    mes = html.split('name="mes" value="')[1].split('"')[0]
+    volver = f"/?area={a.clave}"
+    r = manuel.post("/indicadores/captura", data={"mes": mes, "semana": sem, "volver": volver, f"valor_{m.id}": "7",
+                                                  f"nota_{m.id}": "Cierre de mes"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == volver
+    manuel.post("/indicadores/captura", data={"mes": mes, "semana": sem, "volver": volver, f"pred_{p.id}": "3"})
+    db.expire_all()
+    vm = [v.id for v in m.versiones]
+    assert db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_(vm), Medicion.periodo == mes)).valor == 7
+    vp = [v.id for v in p.versiones]
+    assert db.scalar(select(Medicion).where(Medicion.tipo == "predictiva", Medicion.version_id.in_(vp), Medicion.periodo == sem)).valor == 3
+    html = manuel.get(volver).text
+    assert 'value="7"' in html and 'value="3"' in html
+    assert "Meta semanal" in html and 'class="tt-meta"' in html  # metas y situación actual en la MCI y en cada palanca
+    pv = p.versiones[-1]
+    if pv.meta_semanal is not None:
+        assert f"3 / {float(pv.meta_semanal):g}" in html.replace(".0 ", " ") or "3 / " in html
+    # un destino externo no se sigue
+    r = manuel.post("/indicadores/captura", data={"mes": mes, "semana": sem, "volver": "//malo.com", f"pred_{p.id}": "4"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/indicadores/captura")
+    # borrar: solo admin, con motivo y confirmación; no se borra de la base y se puede reactivar
+    if yo.rol != "admin":
+        assert manuel.post(f"/admin/mci/{m.id}/retirar", data={"motivo": "Ya no aplica", "confirmo": "1"}).status_code == 403
+    assert f"/admin/mci/{m.id}/retirar" in admin.get(volver).text
+    admin.post(f"/admin/mci/{m.id}/retirar", data={"motivo": "x", "confirmo": "1", "volver": volver})
+    db.expire_all()
+    assert db.get(Mci, m.id).activo  # sin motivo no se borra
+    r = admin.post(f"/admin/mci/{m.id}/retirar", data={"motivo": "Se fusionó con Nuevos clientes", "confirmo": "1", "volver": volver},
+                   follow_redirects=False)
+    assert r.headers["location"] == volver
+    db.expire_all()
+    assert not db.get(Mci, m.id).activo and m not in indicadores.mcis_de(db)
+    assert db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_(vm)))  # el historial se conserva
+    assert db.scalar(select(Auditoria).where(Auditoria.accion == "retirar", Auditoria.entidad == "mci"))
+    assert f'name="valor_{m.id}"' not in admin.get(volver).text
+    assert "Reactivar" in admin.get("/admin/catalogo").text
+    admin.post(f"/admin/mci/{m.id}/reactivar")
+    db.expire_all()
+    assert db.get(Mci, m.id).activo

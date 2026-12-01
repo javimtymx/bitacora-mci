@@ -1,9 +1,24 @@
 {# Vista de tablero (tipo lista de tareas): MCI › grupo por medida predictiva › compromisos › subtareas, con alta rápida. #}
-{% import "_visor_evidencias.html" as visor with context %}{% set T = cons.tablero %}{% set rs = T.rs %}
+{% import "_visor_evidencias.html" as visor with context %}{% from "_ui.html" import racha_tag with context %}{% set T = cons.tablero %}{% set rs = T.rs %}
 {% set MES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'] %}
 {% macro fcorta(d) %}{{ d.day }} {{ MES[d.month - 1] }}{% endmacro %}
 {% macro inic(n) %}{{ n.split()|map('first')|join('')|upper|truncate(2, True, '') }}{% endmacro %}
 {% set puede_alta = responsables|length > 0 %}
+{% set volver = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+{# Lápiz: atajo a la captura de indicadores (mismo guardado que Indicadores › Captura), sin salir del tablero. #}
+{% macro lapiz(campo, med, v, periodo_txt, titulo, dec=1, nota=False) %}
+<details class="tt-lapiz"><summary title="Capturar: {{ titulo|lower }}" aria-label="Capturar: {{ titulo|lower }}">{{ icon('edit', 14) }}</summary>
+  <form method="post" action="/indicadores/captura" class="tt-lapiz-f">
+    <input type="hidden" name="mes" value="{{ T.mes }}"><input type="hidden" name="semana" value="{{ T.sem }}"><input type="hidden" name="volver" value="{{ volver }}">
+    <b class="small">{{ titulo }} · {{ periodo_txt }}</b>
+    {% set mt = (v.meta if v.meta is defined else v.meta_semanal) if v else none %}{% if mt is not none %}<span class="small muted">Meta {{ valor(mt|float, v.unidad, dec) }}</span>{% endif %}
+    <input class="input" name="{{ campo }}" inputmode="decimal" required autocomplete="off" placeholder="Valor{{ ' (' ~ v.unidad ~ ')' if v and v.unidad }}" value="{{ '%g'|format(med.valor|float) if med else '' }}">
+    {% if nota %}<input class="input" name="{{ nota }}" maxlength="500" placeholder="Nota (opcional)" value="{{ med.nota or '' if med else '' }}">{% endif %}
+    {% if med %}<span class="small muted">Ya hay un valor capturado; al guardar se reemplaza.</span>{% endif %}
+    <button class="btn sm dark">{{ icon('ok', 13) }}Guardar</button>
+  </form></details>
+{% endmacro %}
+{% macro dato(med, v, dec=1) %}<span class="tt-dato {{ '' if med else 'vacio' }}">{{ valor(med.valor|float, v.unidad if v else '', dec) if med else 'sin capturar' }}</span>{% endmacro %}
 <div data-vista-panel="tablero" hidden class="tt" data-area="{{ sel.id }}" data-viernes="{{ viernes.isoformat() if viernes else '' }}" data-yo="{{ u.id }}">
   <div class="tt-barra">
     <label class="tt-buscar">{{ icon('search', 15) }}<input type="search" placeholder="Buscar compromiso o subtarea" data-tt-buscar aria-label="Buscar"></label>
@@ -15,11 +30,36 @@
   </div>
 
   {% for m in T.mcis %}
-  <div class="tt-mci">{% if m.mci %}<span class="tt-k">MCI</span>{{ m.mci.nombre }}{% else %}Compromisos sin medida predictiva{% endif %}</div>
+  <div class="tt-mci">{% if m.mci %}<span class="tt-k">MCI</span>{{ m.mci.nombre }}
+    <span class="tt-mval">{% set pm = m.pm %}
+      <span class="tt-meta" title="Meta de la MCI">Meta {{ valor(m.v.meta|float, m.v.unidad, m.dec) if m.v and m.v.meta is not none else '—' }}{{ ' · ' ~ m.v.periodicidad if m.v and m.v.periodicidad }}</span>
+      <span class="small muted">{{ nombre_mes(T.mes) }}:</span>
+      {% if pm and pm.valor is not none %}<span class="tag {{ 'g' if pm.brecha is not none and pm.brecha >= 0 else ('r' if pm.brecha is not none else 'n') }}" title="Valor del mes{{ ' / esperado a la fecha' if pm.objetivo is not none }}">{{ valor(pm.valor, m.v.unidad if m.v else '', m.dec) }}{% if pm.objetivo is not none %} / {{ valor(pm.objetivo, m.v.unidad if m.v else '', m.dec) }}{% endif %}</span>{{ racha_tag(m.racha[0], m.racha[1]) }}
+      {% else %}<span class="tt-dato vacio">sin capturar</span>{% endif %}
+      {% if m.auto %}<span class="small muted">· se mide solo</span>{% elif T.puede(u, m.mci) %}{{ lapiz('valor_' ~ m.mci.id, m.med, m.v, nombre_mes(T.mes), 'Resultado de la MCI', m.dec, 'nota_' ~ m.mci.id) }}{% endif %}</span>
+    {% if u.rol == 'admin' %}<button type="button" class="tt-borrar" data-open="borrar-mci-{{ m.mci.id }}" title="Borrar esta MCI (solo administrador)" aria-label="Borrar MCI">{{ icon('x', 14) }}</button>{% endif %}
+  {% else %}Compromisos sin medida predictiva{% endif %}</div>
+  {% if m.mci and u.rol == 'admin' %}
+  <div class="overlay" id="borrar-mci-{{ m.mci.id }}"><form class="modal" method="post" action="/admin/mci/{{ m.mci.id }}/retirar">
+    <div class="mh"><h2>Borrar MCI</h2><button class="btn ghost" type="button" data-close style="width:42px;padding:0">{{ icon('x') }}</button></div>
+    <input type="hidden" name="volver" value="{{ volver }}"><div class="sec" style="border-top:0">
+    <p style="margin:0">Se quita <b>{{ m.mci.nombre }}</b> del tablero, de la captura y de la junta semanal, junto con sus medidas predictivas.</p>
+    <p class="small muted" style="margin:0">No se pierde nada: las mediciones, compromisos y evidencias quedan en el historial y se puede reactivar desde Configurar › Catálogo. Los compromisos abiertos pasan a «sin medida predictiva».</p>
+    <div class="field"><label>Motivo</label><textarea class="input" name="motivo" rows="2" maxlength="300" required minlength="5" placeholder="Ej. Se fusionó con la MCI de Nuevos clientes"></textarea></div>
+    <label class="check small"><input type="checkbox" name="confirmo" value="1" required>Confirmo que quiero borrar esta MCI</label></div>
+    <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn red">Borrar MCI</button></div>
+  </form></div>{% endif %}
   {% for g in m.grupos %}{% set res = g.res %}
   <section class="tt-grupo" style="--c:{{ g.color }}" data-grupo>
     <header class="tt-gcab"><button type="button" class="tt-colapsar" data-tt-colapsar aria-expanded="true" aria-label="Contraer grupo">▾</button>
-      <b>{{ g.pred.nombre if g.pred else 'Sin medida predictiva' }}</b><span class="tt-gn">{{ res.n }} compromiso{{ 's' if res.n != 1 }}</span></header>
+      <b>{{ g.pred.nombre if g.pred else 'Sin medida predictiva' }}</b><span class="tt-gn">{{ res.n }} compromiso{{ 's' if res.n != 1 }}</span>
+      {% if g.pred %}{% set ce = g.celda %}<span class="tt-mval">
+        <span class="tt-meta" title="Meta semanal de la medida predictiva">Meta semanal {{ valor(g.v.meta_semanal|float, g.v.unidad, 1) if g.v and g.v.meta_semanal is not none else '—' }}</span>
+        <span class="small muted">Sem. {{ T.sem[-2:]|int }}:</span>
+        {% if ce and ce.valor is not none %}<span class="tag {{ ce.estado }}">{{ valor(ce.valor, g.v.unidad if g.v else '', 1) }}{% if ce.meta is not none %} / {{ valor(ce.meta, g.v.unidad if g.v else '', 1) }}{% endif %}</span>
+          {% if ce.falta is not none %}<span class="small {{ 'tt-ok' if ce.falta == 0 else 'muted' }}">{{ 'Meta alcanzada' if ce.falta == 0 else 'faltan ' ~ valor(ce.falta, '', 1) }}</span>{% endif %}
+        {% else %}<span class="tt-dato vacio">sin capturar</span>{% endif %}
+        {% if T.puede(u, m.mci) %}{{ lapiz('pred_' ~ g.pred.id, g.med, g.v, 'semana ' ~ (T.sem[-2:]|int), 'Medida predictiva') }}{% endif %}</span>{% endif %}</header>
     <div class="tt-scroll"><table class="tt-t">
       <colgroup><col style="width:38px"><col><col style="width:175px"><col style="width:150px"><col style="width:120px"><col style="width:130px"><col style="width:112px"><col style="width:70px"><col style="width:90px"></colgroup>
       <thead><tr><th></th><th>Compromiso</th><th>Responsable</th><th class="c">Estatus</th><th class="c">Avance</th><th class="c">Fecha límite</th><th class="c">Días</th><th class="c">Sem.</th><th class="c">Evidencias</th></tr></thead>
