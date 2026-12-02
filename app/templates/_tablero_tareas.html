@@ -44,7 +44,7 @@
     <div class="mh"><h2>Borrar MCI</h2><button class="btn ghost" type="button" data-close style="width:42px;padding:0">{{ icon('x') }}</button></div>
     <input type="hidden" name="volver" value="{{ volver }}"><div class="sec" style="border-top:0">
     <p style="margin:0">Se quita <b>{{ m.mci.nombre }}</b> del tablero, de la captura y de la junta semanal, junto con sus medidas predictivas.</p>
-    <p class="small muted" style="margin:0">No se pierde nada: las mediciones, compromisos y evidencias quedan en el historial y se puede reactivar desde Configurar › Catálogo. Los compromisos abiertos pasan a «sin medida predictiva».</p>
+    <p class="small muted" style="margin:0">Sus compromisos (abiertos y cerrados) se van al archivo, igual que una eliminación aprobada: se consultan en Compromisos › Archivo. No se pierde nada: si reactivas la MCI en Configurar › Catálogo, regresan con ella.</p>
     <div class="field"><label>Motivo</label><textarea class="input" name="motivo" rows="2" maxlength="300" required minlength="5" placeholder="Ej. Se fusionó con la MCI de Nuevos clientes"></textarea></div>
     <label class="check small"><input type="checkbox" name="confirmo" value="1" required>Confirmo que quiero borrar esta MCI</label></div>
     <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn red">Borrar MCI</button></div>

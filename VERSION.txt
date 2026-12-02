@@ -1,2 +1,2 @@
-a0f5aa7 Voz del cliente: ID SES-#### y borrar sesión (admin o quien la cargó); fechas UTC vs. locales en servicio y recordatorio diario
-2026-12-01 20:29:16 -0600
+36fb1ac Borrar MCI: sus compromisos se van al archivo (y regresan al reactivarla); migración para las ya borradas
+2026-12-01 20:45:57 -0600

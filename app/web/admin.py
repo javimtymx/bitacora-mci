@@ -377,10 +377,31 @@ def retirar_mci(mid: int, request: Request, motivo: str = Form(""), confirmo: st
         flash(request, "Para borrar la MCI escribe el motivo y marca la confirmación.", "error")
         return ir(destino)
     m.activo = False
-    auditar(db, "retirar", "mci", m.id, u.id, motivo=motivo[:300], nombre=m.nombre)
+    ids = archivar_compromisos_mci(db, m, u.id, motivo)
+    auditar(db, "retirar", "mci", m.id, u.id, motivo=motivo[:300], nombre=m.nombre, compromisos=ids)
     db.commit()
-    flash(request, f"Se borró la MCI «{m.nombre}». Su historial se conserva y se puede reactivar en Configurar › Catálogo.")
+    flash(request, f"Se borró la MCI «{m.nombre}»" + (f" y sus {len(ids)} compromiso(s) se enviaron al archivo" if ids else "")
+          + ". Su historial se conserva y se puede reactivar en Configurar › Catálogo.")
     return ir(destino)
+
+
+def archivar_compromisos_mci(db: Session, m: Mci, uid: int | None, motivo: str) -> list[int]:
+    """Los compromisos de las medidas predictivas de una MCI borrada se van al archivo (como una eliminación aprobada):
+    dejan de verse en tableros, indicadores y reportes, y se pueden consultar en Compromisos › Archivo."""
+    from ..models import AccionAgente
+    pids = [p.id for p in m.predictivas]
+    if not pids:
+        return []
+    ids = []
+    for c in db.scalars(select(Compromiso).where(Compromiso.predictiva_id.in_(pids))):  # los ya archivados no salen
+        c.archivado, c.archivado_en = True, utcnow()
+        ids.append(c.id)
+        for a in db.scalars(select(AccionAgente).where(AccionAgente.entidad_tipo == "compromiso", AccionAgente.entidad_id == c.id,
+                                                       AccionAgente.estado.in_(("propuesta", "aprobada", "fallida")))):
+            a.estado = "rechazada"
+    if ids:
+        auditar(db, "archivar_por_mci", "mci", m.id, uid, motivo=motivo[:300], compromisos=ids)
+    return ids
 
 
 @router.post("/mci/{mid}/reactivar")
@@ -391,9 +412,19 @@ def reactivar_mci(mid: int, request: Request, db: Session = Depends(get_db), u: 
     if not m:
         raise HTTPException(404)
     m.activo = True
-    auditar(db, "activar", "mci", m.id, u.id)
+    # regresan los compromisos que se archivaron al borrarla (no los que se eliminaron por otra vía)
+    from ..models import Auditoria
+    ult = db.scalar(select(Auditoria).where(Auditoria.accion == "archivar_por_mci", Auditoria.entidad == "mci",
+                                            Auditoria.entidad_id == m.id).order_by(Auditoria.id.desc()).limit(1))
+    n = 0
+    for cid in (ult.detalle or {}).get("compromisos", []) if ult else []:
+        c = db.get(Compromiso, cid, execution_options={"include_archivados": True})
+        if c and c.archivado:
+            c.archivado, c.archivado_en = False, None
+            n += 1
+    auditar(db, "activar", "mci", m.id, u.id, compromisos_restaurados=n)
     db.commit()
-    flash(request, f"La MCI «{m.nombre}» volvió al tablero.")
+    flash(request, f"La MCI «{m.nombre}» volvió al tablero" + (f" con sus {n} compromiso(s)." if n else "."))
     return ir("/admin/catalogo?borradas=1")
 
 

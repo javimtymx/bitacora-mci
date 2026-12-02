@@ -647,6 +647,12 @@ def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
     admin.post(f"/admin/mci/{m.id}/retirar", data={"motivo": "x", "confirmo": "1", "volver": volver})
     db.expire_all()
     assert db.get(Mci, m.id).activo  # sin motivo no se borra
+    from app.models import Compromiso
+    c = Compromiso(semana=sem, area_id=m.area_id, responsable_id=yo.id, autor_id=yo.id, predictiva_id=p.id,
+                   texto="Contactar a 4 clientes actuales", fecha_limite=date.today())
+    db.add(c)
+    db.commit()
+    cid = c.id
     r = admin.post(f"/admin/mci/{m.id}/retirar", data={"motivo": "Se fusionó con Nuevos clientes", "confirmo": "1", "volver": volver},
                    follow_redirects=False)
     assert r.headers["location"] == volver
@@ -654,10 +660,13 @@ def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
     assert not db.get(Mci, m.id).activo and m not in indicadores.mcis_de(db)
     assert db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_(vm)))  # el historial se conserva
     assert db.scalar(select(Auditoria).where(Auditoria.accion == "retirar", Auditoria.entidad == "mci"))
-    assert f'name="valor_{m.id}"' not in admin.get(volver).text
+    html = admin.get(volver).text
+    assert f'name="valor_{m.id}"' not in html and f"CMP-{cid:04d}" not in html  # sus compromisos no quedan sueltos
+    assert db.get(Compromiso, cid, execution_options={"include_archivados": True}).archivado
+    assert f"CMP-{cid:04d}" in admin.get("/compromisos/archivados").text
     cat = admin.get("/admin/catalogo").text
     assert f"/admin/mci/{m.id}/reactivar" not in cat and "Ver borradas (" in cat  # oculta salvo con «Ver borradas»
     assert f"/admin/mci/{m.id}/reactivar" in admin.get("/admin/catalogo?borradas=1").text
     admin.post(f"/admin/mci/{m.id}/reactivar")
     db.expire_all()
-    assert db.get(Mci, m.id).activo
+    assert db.get(Mci, m.id).activo and not db.get(Compromiso, cid).archivado  # regresan con la MCI

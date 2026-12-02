@@ -29,7 +29,7 @@
 {% if u.rol == 'admin' %}{% for m in mcis if m.activo %}
 <div class="overlay" id="borrar-mci-{{ m.id }}"><form class="modal" method="post" action="/admin/mci/{{ m.id }}/retirar">
   <div class="mh"><h2>Borrar MCI</h2><button class="btn ghost" type="button" data-close style="width:42px;padding:0">{{ icon('x') }}</button></div>
-  <div class="sec" style="border-top:0"><p style="margin:0">Se quita <b>{{ m.nombre }}</b> del tablero, de la captura y de la junta semanal, junto con sus medidas predictivas. Su historial se conserva y se puede reactivar aquí.</p>
+  <div class="sec" style="border-top:0"><p style="margin:0">Se quita <b>{{ m.nombre }}</b> del tablero, de la captura y de la junta semanal, junto con sus medidas predictivas; sus compromisos se van al archivo. Todo se conserva y regresa si la reactivas aquí.</p>
   <div class="field"><label>Motivo</label><textarea class="input" name="motivo" rows="2" maxlength="300" required minlength="5"></textarea></div>
   <label class="check small"><input type="checkbox" name="confirmo" value="1" required>Confirmo que quiero borrar esta MCI</label></div>
   <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn red">Borrar MCI</button></div>
