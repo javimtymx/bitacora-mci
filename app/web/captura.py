@@ -192,7 +192,10 @@ def _crear_compromiso(request, db, u, area_id, predictiva_id, responsable_id, te
     if not pred:
         raise HTTPException(400, "Medida predictiva no válida.")
     rev = _revision_valida(db, revision_id, "compromiso", u)
-    _exigir_revision(db, rev, decision, motivo)
+    if decision == "rapida":  # alta rápida del tablero de tareas: se guarda sin revisión de GuardIA
+        rev = None
+    else:
+        _exigir_revision(db, rev, decision, motivo)
     if rev and decision == "sugerencia" and rev.sugerencia:
         texto = rev.sugerencia
     debil = ia.debilidad_basica(texto)

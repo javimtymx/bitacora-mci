@@ -553,7 +553,7 @@ def test_tablero_de_tareas_subtareas_y_alta_rapida(admin, db, fake):
     assert db.get(CompromisoSubtarea, sid).hecha and c.avance == 0  # la subtarea no cambia el avance
     assert admin.post(f"/subtareas/{sid}/quitar").status_code == 400  # ya hecha no se quita
     assert "Confirmar agenda con los clientes" in admin.get(f"/?area={a.clave}").text
-    # alta rápida: mismas reglas que el formulario (con IA activa exige la revisión; si es débil, se rechaza)
+    # formulario: con IA activa exige la revisión; si es débil, se rechaza
     base = {"area_id": a.id, "predictiva_id": p.id, "responsable_id": jm.id, "fecha_limite": (hoy() + timedelta(days=3)).isoformat()}
     txt = "Llamar a 3 clientes con riesgo alto y registrar su respuesta"
     r = admin.post("/compromisos", data={**base, "texto": txt}, headers={"Accept": "application/json"})
@@ -565,6 +565,13 @@ def test_tablero_de_tareas_subtareas_y_alta_rapida(admin, db, fake):
     assert r.json()["ok"]
     r = admin.post("/compromisos", data={**base, "texto": "seguimiento"}, headers={"Accept": "application/json"})
     assert r.status_code == 400
+    # alta rápida del tablero: se guarda sin pasar por GuardIA (aunque la revisión sea obligatoria en el formulario)
+    n_prompts = len(fake.prompts)
+    txt2 = "Corregir las fuentes que analizan el caso de la ANAM y el aviso de cruce que no se detectó"
+    r = admin.post("/compromisos", data={**base, "texto": txt2, "decision": "rapida"}, headers={"Accept": "application/json"})
+    assert r.json()["ok"] and len(fake.prompts) == n_prompts
+    assert admin.post("/compromisos", data={**base, "texto": "seguimiento", "decision": "rapida"},
+                      headers={"Accept": "application/json"}).status_code == 400  # el filtro básico de texto sigue
 
 
 def test_visor_en_tablero_con_texto_completo_y_notas(admin, db):

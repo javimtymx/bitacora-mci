@@ -1,2 +1,2 @@
-36fb1ac Borrar MCI: sus compromisos se van al archivo (y regresan al reactivarla); migración para las ya borradas
-2026-12-01 20:45:57 -0600
+b958526 Tablero de tareas: el alta rápida de compromisos se guarda sin revisión de GuardIA
+2026-12-02 09:17:08 -0600

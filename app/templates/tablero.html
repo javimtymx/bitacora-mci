@@ -148,7 +148,7 @@
   tabs.forEach(function (t) { t.addEventListener("click", function () { ver(t.dataset.vista); }); });
   try { var g = localStorage.getItem("tablero-vista"); if (g) ver(g); } catch (e) {}
 })();
-</script><script src="/static/js/tablero_tareas.js?v=3"></script>{% endblock %}
+</script><script src="/static/js/tablero_tareas.js?v=4"></script>{% endblock %}
 {% block modals %}{% if cons %}
 {% include "_modal_compromiso.html" %}
 {% for g in cons.grupos %}{% for p, v, fila in g.filas %}{% for c in fila[:-1] if c.compromisos %}

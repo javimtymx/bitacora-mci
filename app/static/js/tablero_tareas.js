@@ -91,10 +91,7 @@
     if (alta) { e.preventDefault(); agregar(alta); }
   });
 
-  // ---------------------------------------------------------- alta rápida de compromiso (mismas reglas que el formulario)
-  const VER = { ok: ["g", "Listo para guardar"], fuerte: ["g", "Fuerte"], media: ["b", "Aceptable"], debil: ["o", "Débil"], mejorar: ["o", "Se puede mejorar"], repetido: ["r", "Repite lo que no funcionó"],
-    muy_debil: ["r", "Muy débil"], no_aplica: ["r", "No mueve esta medida"] };
-  const FAVORABLES = ["ok", "fuerte", "media"];
+  // ---------------------------------------------------------- alta rápida de compromiso (sin revisión de GuardIA)
 
   function datos(alta) {
     const fd = new FormData();
@@ -114,38 +111,15 @@
   }
   function mostrar(alta, html) { const box = $(".tt-ia", alta); box.innerHTML = html; box.hidden = !html; }
 
+  // Alta rápida desde el tablero: se guarda directo, sin revisión de GuardIA (solo el filtro básico de texto).
   async function agregar(alta) {
     if (alta.texto.value.trim().length < 5) { alta.texto.focus(); return; }
     if (!alta.fecha_limite.value) { alta.fecha_limite.focus(); return; }
     const btn = $("button[type=submit]", alta);
     btn.disabled = true;
-    mostrar(alta, `<span class="muted small">Guard<b>IA</b> está revisando el compromiso…</span>`);
-    try {
-      const r = await post("/api/ia/compromiso", datos(alta));
-      if (!r.ok) {
-        if (r.sin_ia) return await crear(alta, { decision: "ok" });  // sin IA configurada se guarda sin revisión
-        return mostrar(alta, `<div class="flash error small" style="margin:0">${esc(r.mensaje || "La IA no respondió.")}</div>`);
-      }
-      if (FAVORABLES.includes(r.veredicto)) return await crear(alta, { revision_id: r.revision_id, decision: "ok" });
-      const [cls, txt] = VER[r.veredicto] || ["o", r.veredicto];
-      let h = `<div class="row" style="gap:8px"><span class="tag ${cls}">${esc(txt)}</span><span class="small muted">Revisión de GuardIA</span></div>`;
-      if ((r.observaciones || []).length) h += `<ul class="obs">${r.observaciones.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`;
-      if (r.sugerencia) h += `<div class="tt-sug"><b>Sugerencia:</b> ${esc(r.sugerencia)}</div>`;
-      h += `<div class="row" style="gap:8px;flex-wrap:wrap">`;
-      if (r.sugerencia) h += `<button type="button" class="btn sm yellow" data-tt-usar>Usar la sugerencia</button>`;
-      if (r.veredicto !== "muy_debil") h += `<input class="tt-in" data-tt-motivo placeholder="Por qué lo guardas así" style="min-width:240px"><button type="button" class="btn sm soft" data-tt-propio>Guardar el mío</button>`;
-      else h += `<span class="small" style="color:var(--red)">Muy débil: no se acepta así. Mejóralo o usa la sugerencia.</span>`;
-      h += `<button type="button" class="btn sm ghost" data-tt-corregir>Corregir</button></div>`;
-      mostrar(alta, h);
-      $("[data-tt-usar]", alta)?.addEventListener("click", () => crear(alta, { revision_id: r.revision_id, decision: "sugerencia" }));
-      $("[data-tt-propio]", alta)?.addEventListener("click", () => {
-        const m = $("[data-tt-motivo]", alta);
-        if (!m.value.trim()) { m.focus(); m.classList.add("falta"); return; }
-        crear(alta, { revision_id: r.revision_id, decision: "propio", motivo: m.value.trim() });
-      });
-      $("[data-tt-corregir]", alta).addEventListener("click", () => { mostrar(alta, ""); alta.texto.focus(); });
-      alta.texto.addEventListener("input", () => mostrar(alta, ""), { once: true });  // si cambia el texto, hay que revisar de nuevo
-    } finally { btn.disabled = false; }
+    mostrar(alta, "");
+    try { await crear(alta, { decision: "rapida" }); } finally { btn.disabled = false; }
+    alta.texto.addEventListener("input", () => mostrar(alta, ""), { once: true });
   }
   $$("[data-tt-alta]", raiz).forEach((alta) => alta.texto.addEventListener("focus", () => alta.classList.add("activa")));
 })();
