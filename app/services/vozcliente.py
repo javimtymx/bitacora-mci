@@ -506,7 +506,7 @@ def analizar_en_fondo(sid: int) -> None:
     from ..db import SessionLocal
     with SessionLocal() as db:
         s = db.get(SesionCliente, sid)
-        if not s:
+        if not s or s.estado == "borrada":
             return
         try:
             analizar(db, s)
@@ -543,6 +543,39 @@ def analisis_atorado(s: SesionCliente, minutos: int = 12) -> bool:
     except ValueError:
         return True
     return (datetime.now(timezone.utc) - desde).total_seconds() > minutos * 60
+
+
+# ---------------------------------------------------------------- borrar una sesión (para volver a cargarla)
+
+def puede_borrar(u, s: SesionCliente) -> bool:
+    """Solo el administrador y quien cargó la sesión."""
+    return u.rol == "admin" or s.autor_id == u.id
+
+
+def borrar_sesion(db: Session, u, s: SesionCliente, motivo: str) -> None:
+    """Saca la sesión de Voz del cliente, diagnósticos y análisis para poder cargarla de nuevo. Lo que generó GuardIA
+    (hallazgos y objeciones) se quita porque se regenera al volver a cargar; la transcripción (cifrada) y los datos de
+    la sesión quedan en el historial con quién, cuándo y por qué, y en la auditoría."""
+    from sqlalchemy.orm.attributes import flag_modified
+    from ..models import AgendaCliente, utcnow
+    motivo = (motivo or "").strip()
+    if len(motivo) < 5:
+        raise ValueError("Escribe por qué se borra (ej. «se cargó la transcripción equivocada»).")
+    if s.estado == "borrada":
+        raise ValueError("La sesión ya estaba borrada.")
+    n_h, n_o = len(s.hallazgos), len(s.objeciones)
+    for x in list(s.hallazgos) + list(s.objeciones):
+        db.delete(x)
+    for a in db.scalars(select(AgendaCliente).where(AgendaCliente.sesion_id == s.id)):
+        a.sesion_id, a.estado = None, "programada"  # la cita vuelve a «sin transcripción» para cargarla otra vez
+    r = dict(s.resultado or {})
+    r["_borrada"] = {"por": u.id, "por_nombre": u.nombre, "en": utcnow().isoformat(timespec="seconds"), "motivo": motivo[:300],
+                     "estado_antes": s.estado, "hallazgos": n_h, "objeciones": n_o}
+    s.resultado = r
+    flag_modified(s, "resultado")
+    s.estado, s.evidencia_verificada = "borrada", False
+    auditar(db, "borrar", "sesion_cliente", s.id, u.id, motivo=motivo[:300], cliente=s.cliente_nombre, hallazgos=n_h,
+            objeciones=n_o)
 
 
 # ---------------------------------------------------------------- agregados para el módulo

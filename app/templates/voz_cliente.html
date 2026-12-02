@@ -43,7 +43,7 @@
   <div class="tbl"><table><thead><tr><th>Persona</th><th class="num">Verificadas</th><th class="num">Sesiones</th></tr></thead><tbody>
   {% for uid, v in evid.items() %}<tr><td><b>{{ nombres[uid].nombre }}</b></td><td class="num">{{ v[0] }}</td><td class="num">{{ v[1] }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Sin sesiones ligadas.</td></tr>{% endfor %}</tbody></table></div></section>
 </div>
-<section class="card pad"><h2>Sesiones del periodo</h2><div class="tbl"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Cliente</th><th>Riesgo</th><th>Evidencia</th><th></th></tr></thead><tbody>
-  {% for s in r.sesiones|sort(attribute='fecha', reverse=true) %}<tr><td>{{ fmt_fecha(s.fecha) }}</td><td>{{ 'Venta nueva' if s.tipo=='venta_nueva' else 'Objeciones' if s.tipo=='objeciones' else '1:1 retención' }}</td>
-    {% set cn = etiqueta_cliente(u, s) %}<td><span class="vc-cli" title="{{ cn }}">{{ cn }}</span></td><td>{{ s.riesgo_baja or '—' }}</td><td>{{ 'Verificada' if s.evidencia_verificada else '—' }}</td><td><a class="lnk" href="/sesiones/{{ s.id }}">Abrir</a></td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card pad"><h2>Sesiones del periodo</h2><div class="tbl"><table><thead><tr><th>ID</th><th>Fecha</th><th>Tipo</th><th>Cliente</th><th>Riesgo</th><th>Evidencia</th><th></th></tr></thead><tbody>
+  {% for s in r.sesiones|sort(attribute='fecha', reverse=true) %}<tr><td><a class="lnk" href="/sesiones/{{ s.id }}" style="white-space:nowrap">SES-{{ '%04d' % s.id }}</a></td><td>{{ fmt_fecha(s.fecha) }}</td><td>{{ 'Venta nueva' if s.tipo=='venta_nueva' else 'Objeciones' if s.tipo=='objeciones' else '1:1 retención' }}</td>
+    {% set cn = etiqueta_cliente(u, s) %}<td><span class="vc-cli" title="{{ cn }}">{{ cn }}</span></td><td>{{ s.riesgo_baja or '—' }}</td><td>{{ 'Verificada' if s.evidencia_verificada else '—' }}</td><td><a class="lnk" href="/sesiones/{{ s.id }}">Abrir</a></td></tr>{% else %}<tr><td colspan="7" class="muted">Sin sesiones en el periodo.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}

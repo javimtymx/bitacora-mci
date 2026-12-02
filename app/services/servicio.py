@@ -40,7 +40,8 @@ def _cliente(x) -> str:
 
 def fuentes(db: Session, desde: date, hasta: date) -> dict[str, dict]:
     """{código: {texto, tipo, cliente, url, ...}} de pendientes y minutas en el periodo."""
-    ini, fin = datetime.combine(desde, time.min), datetime.combine(hasta, time.max)
+    from .util import rango_utc
+    ini, fin = rango_utc(desde, hasta)  # «creado» se guarda en UTC
     out: dict[str, dict] = {}
     for p in db.scalars(select(PendienteCliente).where(PendienteCliente.creado >= ini, PendienteCliente.creado <= fin)):
         dias = (p.resuelto_en - p.creado).days if p.resuelto_en else None

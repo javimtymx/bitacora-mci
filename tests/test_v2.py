@@ -375,3 +375,36 @@ def test_semanas_con_movimiento_y_lista_de_abiertos(admin, db):
     assert sems[-1] == actual and viejas[0] in sems and viejas[1] in sems and len(sems) <= 5
     t = admin.get("/?area=ventas").text
     assert "Compromisos abiertos (1)" in t and f"Compromiso de {viejas[1]}" in t and 'data-vista-panel="lista"' in t
+
+
+def test_borrar_sesion_solo_admin_o_quien_la_cargo(mario, manuel, admin, db, fake):
+    from app.models import Auditoria, Objecion
+    fake.respuestas = [{"evidencia": {"corresponde": False, "motivo": "sin compromiso"}, "resumen": "r",
+                        "objeciones": [{"tipo": "precio", "cita": "nos van a pedir justificar el costo frente a otra opción más barata",
+                                        "manejo": "explorada", "respuesta": "Comparar con multa", "avanzo": True}]}]
+    manuel.post("/sesiones", data={"tipo": "objeciones", "fecha": hoy().isoformat(), "cliente_nombre": "Equivocado SA",
+                                   "consentimiento": "true"},
+                files={"archivo": ("s.txt", TRANSCRIPCION.encode("utf-8"), "text/plain")})
+    s = db.scalar(select(SesionCliente).order_by(SesionCliente.id.desc()))
+    assert s.estado == "analizada" and db.scalar(select(Objecion).where(Objecion.sesion_id == s.id))
+    sid = f"SES-{s.id:04d}"
+    assert sid in admin.get("/voz-cliente").text  # el ID aparece en la tabla de sesiones
+    html = manuel.get(f"/sesiones/{s.id}").text
+    assert sid in html and f"/sesiones/{s.id}/borrar" in html  # quien la cargó puede borrarla
+    assert f"/sesiones/{s.id}/borrar" not in mario.get(f"/sesiones/{s.id}").text
+    assert mario.post(f"/sesiones/{s.id}/borrar", data={"motivo": "No es mía", "confirmo": "1"}).status_code in (403, 404)
+    manuel.post(f"/sesiones/{s.id}/borrar", data={"motivo": "x", "confirmo": "1"})  # sin motivo no se borra
+    db.expire_all()
+    assert db.get(SesionCliente, s.id).estado == "analizada"
+    r = manuel.post(f"/sesiones/{s.id}/borrar", data={"motivo": "Se cargó la transcripción equivocada", "confirmo": "1"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/sesiones/nueva")
+    db.expire_all()
+    s = db.get(SesionCliente, s.id)
+    assert s.estado == "borrada" and s.resultado["_borrada"]["motivo"].startswith("Se cargó")
+    assert vozcliente.leer_texto(s)  # la transcripción se conserva como historial
+    assert not db.scalar(select(Objecion).where(Objecion.sesion_id == s.id))  # lo de GuardIA ya no cuenta
+    assert sid not in admin.get("/voz-cliente").text and vozcliente.resumen(db, 12)["n_sesiones"] == 0
+    assert db.scalar(select(Auditoria).where(Auditoria.accion == "borrar", Auditoria.entidad == "sesion_cliente"))
+    assert manuel.get(f"/sesiones/{s.id}").status_code == 404 and "Sesión borrada" in admin.get(f"/sesiones/{s.id}").text
+    assert manuel.post(f"/sesiones/{s.id}/analizar").status_code == 404

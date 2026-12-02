@@ -16,6 +16,28 @@ def hoy() -> date:
     return datetime.now(ZoneInfo(get_settings().zona_horaria)).date()
 
 
+def rango_utc(desde: date, hasta: date) -> tuple[datetime, datetime]:
+    """Días locales (zona horaria de la empresa) → límites en UTC sin zona, como se guardan las fechas de registro.
+    Sin esto, lo creado después de las 18:00 en México cae en el día siguiente y se sale del periodo."""
+    from datetime import time, timezone
+    z = ZoneInfo(get_settings().zona_horaria)
+    ini = datetime.combine(desde, time.min, tzinfo=z).astimezone(timezone.utc).replace(tzinfo=None)
+    fin = datetime.combine(hasta, time.max, tzinfo=z).astimezone(timezone.utc).replace(tzinfo=None)
+    return ini, fin
+
+
+def dia_local(iso_utc: str) -> date | None:
+    """Fecha local de una marca guardada con utcnow().isoformat() (UTC sin zona)."""
+    from datetime import timezone
+    try:
+        dt = datetime.fromisoformat(iso_utc)
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(ZoneInfo(get_settings().zona_horaria)).date()
+
+
 def semana_iso(d: date) -> str:
     y, w, _ = d.isocalendar()
     return f"{y}-W{w:02d}"

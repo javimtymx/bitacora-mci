@@ -112,15 +112,44 @@ async def crear_sesion(request: Request, fondo: BackgroundTasks, tipo: str = For
     return ir(f"/sesiones/{s.id}")
 
 
+@router.post("/sesiones/{sid}/borrar")
+def borrar_sesion(sid: int, request: Request, motivo: str = Form(""), confirmo: str = Form(""),
+                  db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    s = db.get(SesionCliente, sid)
+    if not s or not _puede_ver(u, s):
+        raise HTTPException(404)
+    if not vozcliente.puede_borrar(u, s):
+        raise HTTPException(403, "Solo el administrador o quien cargó la sesión pueden borrarla.")
+    agenda = db.scalar(select(AgendaCliente).where(AgendaCliente.sesion_id == s.id))
+    if s.estado == "analizando" and not vozcliente.analisis_atorado(s):
+        flash(request, "GuardIA está analizando esta sesión; espera a que termine para borrarla.", "error")
+        return ir(f"/sesiones/{sid}")
+    if not confirmo:
+        flash(request, "Marca la confirmación para borrar la sesión.", "error")
+        return ir(f"/sesiones/{sid}")
+    try:
+        vozcliente.borrar_sesion(db, u, s, motivo)
+    except ValueError as e:
+        flash(request, str(e), "error")
+        return ir(f"/sesiones/{sid}")
+    db.commit()
+    if agenda:
+        flash(request, f"Se borró la sesión SES-{s.id:04d}. La cita quedó sin transcripción para que cargues la correcta.")
+        return ir(f"/clientes/agenda/{agenda.id}")
+    flash(request, f"Se borró la sesión SES-{s.id:04d}. Ya puedes cargarla de nuevo.")
+    return ir("/sesiones/nueva" + (f"?compromiso={s.compromiso_id}" if s.compromiso_id else ""))
+
+
 @router.get("/sesiones/{sid}")
 def ver_sesion(sid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     s = db.get(SesionCliente, sid)
-    if not s or not _puede_ver(u, s):
+    if not s or not _puede_ver(u, s) or (s.estado == "borrada" and u.rol != "admin"):
         raise HTTPException(404)
     return render(request, "sesion.html", u, "voz", s=s, cliente=etiqueta_cliente(u, s), cuadrantes=CUADRANTES,
                   tipos=vozcliente.TIPOS_SESION, atorado=vozcliente.analisis_atorado(s), ve_personas=(u.puede_confidencial or u.es_direccion or s.autor_id == u.id),
                   puede_cerrar=bool(s.compromiso and puede_actuar(u, s.compromiso) and s.compromiso.estado == "abierto"),
-                  agenda=db.scalar(select(AgendaCliente).where(AgendaCliente.sesion_id == s.id)) if s.tipo == "agenda" else None)
+                  agenda=db.scalar(select(AgendaCliente).where(AgendaCliente.sesion_id == s.id)) if s.tipo == "agenda" else None,
+                  puede_borrar=vozcliente.puede_borrar(u, s) and s.estado != "borrada")
 
 
 @router.post("/sesiones/{sid}/participantes")
@@ -156,7 +185,7 @@ def ver_transcripcion(sid: int, request: Request, db: Session = Depends(get_db),
 def reanalizar(sid: int, request: Request, fondo: BackgroundTasks, db: Session = Depends(get_db),
                u: Usuario = Depends(usuario_actual)):
     s = db.get(SesionCliente, sid)
-    if not s or not _puede_ver(u, s):
+    if not s or not _puede_ver(u, s) or s.estado == "borrada":
         raise HTTPException(404)
     if s.estado == "analizando" and not vozcliente.analisis_atorado(s):
         flash(request, "GuardIA ya está analizando esta sesión.")

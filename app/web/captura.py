@@ -229,7 +229,7 @@ def detalle_compromiso(cid: int, request: Request, db: Session = Depends(get_db)
     acc = list(db.scalars(select(AccionAgente).where(AccionAgente.entidad_tipo == "compromiso",
                                                      AccionAgente.entidad_id == c.id).order_by(AccionAgente.creado)))
     from ..models import SesionCliente
-    sesiones = list(db.scalars(select(SesionCliente).where(SesionCliente.compromiso_id == c.id)))
+    sesiones = list(db.scalars(select(SesionCliente).where(SesionCliente.compromiso_id == c.id, SesionCliente.estado != "borrada")))
     from .archivo import solicitud_pendiente
     from ..services import historial
     return render(request, "compromiso.html", u, "compromisos", c=c, revs=revs, acciones=acc, sesiones=sesiones,

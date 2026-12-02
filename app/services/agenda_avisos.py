@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import PUESTOS_ESCALACION, AgendaCliente, PendienteCliente, Usuario, utcnow
 from . import correo
-from .util import hoy
+from .util import dia_local, hoy
 
 log = logging.getLogger("bitacora.agenda")
 
@@ -267,10 +267,9 @@ def falta_transcripcion(db: Session) -> int:
     cs = sorted({x.email.lower() for x in db.scalars(select(Usuario).where(Usuario.activo.is_(True),
                                                                            Usuario.puesto == "customer_success")) if x.email})
     n = 0
-    hoy_iso = hoy().isoformat()
     for a in db.scalars(select(AgendaCliente).where(AgendaCliente.estado.in_(("programada", "reprogramada")),
                                                     AgendaCliente.fecha < hoy(), AgendaCliente.sesion_id.is_(None))):
-        if any(x["tipo"] == "falta_transcripcion" and x["en"][:10] == hoy_iso for x in a.avisos or []):
+        if any(x["tipo"] == "falta_transcripcion" and dia_local(x["en"]) == hoy() for x in a.avisos or []):  # «en» va en UTC
             continue
         para = [a.responsable.email] if a.responsable and a.responsable.activo and a.responsable.email else cs
         if not para:

@@ -1,2 +1,2 @@
-705f358 Catálogo estratégico: las MCI borradas y medidas retiradas solo se ven con «Ver borradas»
-2026-12-01 15:15:37 -0600
+a0f5aa7 Voz del cliente: ID SES-#### y borrar sesión (admin o quien la cargó); fechas UTC vs. locales en servicio y recordatorio diario
+2026-12-01 20:29:16 -0600

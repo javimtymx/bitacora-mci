@@ -357,7 +357,7 @@ def etapa_evidencia(db: Session, pv: PropuestaValor) -> None:
     from .vozcliente import leer_texto
     inicio = time.monotonic()
     frag = []
-    ses = list(db.scalars(select(SesionCliente).where(SesionCliente.fecha >= desde).order_by(SesionCliente.fecha.desc())
+    ses = list(db.scalars(select(SesionCliente).where(SesionCliente.fecha >= desde, SesionCliente.estado != "borrada").order_by(SesionCliente.fecha.desc())
                           .limit(MAX_SESIONES_TEXTO)))
     comp = list(db.scalars(select(SesionCompetidor).where(SesionCompetidor.fecha >= desde)
                            .order_by(SesionCompetidor.fecha.desc()).limit(MAX_SESIONES_TEXTO // 2)))
