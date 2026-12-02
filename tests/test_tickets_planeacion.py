@@ -700,3 +700,23 @@ def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
     admin.post(f"/admin/mci/{m.id}/reactivar")
     db.expire_all()
     assert db.get(Mci, m.id).activo and not db.get(Compromiso, cid).archivado  # regresan con la MCI
+
+
+def test_cambiar_de_mes_no_quita_compromisos_del_tablero_de_tareas(admin, db):
+    from app.models import Area, Compromiso, Mci, Predictiva
+    from app.services import indicadores
+    from app.services.util import hoy, semana_iso
+    a = db.scalar(select(Area).join(Mci, Mci.area_id == Area.id))
+    p = db.scalar(select(Predictiva).join(Mci).where(Mci.area_id == a.id))
+    jm = _u(db, "jmartinez@onecore.mx")
+    c = Compromiso(semana=semana_iso(hoy()), area_id=a.id, responsable_id=jm.id, autor_id=jm.id, predictiva_id=p.id,
+                   texto="Revisar los criterios con justificación recurrente de la semana", fecha_limite=hoy(),
+                   estado="cumplido", avance=100)
+    db.add(c)
+    db.commit()
+    meses = indicadores.meses_disponibles()
+    otro = next(m for m in meses if m != indicadores.mes_actual())
+    for mes in (indicadores.mes_actual(), otro):
+        html = admin.get(f"/?area={a.clave}&mes={mes}").text
+        panel = html.split('data-vista-panel="tablero"')[1]
+        assert f"CMP-{c.id:04d}" in panel, mes  # el mes solo cambia el resultado de la MCI

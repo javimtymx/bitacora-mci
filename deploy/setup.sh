@@ -38,7 +38,10 @@ sudo -u bitacora bash -c "cd $APP && set -a && . ./.env && set +a && .venv/bin/a
 cp "$APP"/deploy/systemd/*.service "$APP"/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now bitacora.service
-for t in informe-diario recordatorios ejecutar-acciones sync-cfdi diagnostico-semanal; do systemctl enable --now "bitacora-$t.timer"; done
+for t in informe-diario recordatorios ejecutar-acciones sync-cfdi; do systemctl enable --now "bitacora-$t.timer"; done
+# el diagnóstico semanal de GuardIA se retiró: se apaga su tarea programada si existía
+systemctl disable --now bitacora-diagnostico-semanal.timer 2>/dev/null || true
+rm -f /etc/systemd/system/bitacora-diagnostico-semanal.timer && systemctl daemon-reload
 systemctl restart bitacora.service
 
 # Nginx
@@ -46,5 +49,7 @@ if [ ! -f /etc/nginx/sites-available/bitacora ]; then
   cp "$APP/deploy/nginx-bitacora.conf" /etc/nginx/sites-available/bitacora
   ln -sf /etc/nginx/sites-available/bitacora /etc/nginx/sites-enabled/bitacora
 fi
+# el modal de pantalla completa abre páginas del propio sitio en un marco: SAMEORIGIN en lugar de DENY (idempotente)
+sed -i 's/X-Frame-Options DENY/X-Frame-Options SAMEORIGIN/' /etc/nginx/sites-available/bitacora
 nginx -t && systemctl reload nginx
 echo ">> Listo. Revisa: systemctl status bitacora; journalctl -u bitacora -f"

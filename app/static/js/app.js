@@ -369,12 +369,18 @@ document.addEventListener("change", function (e) {
     modal.querySelector(".pc-cerrar").addEventListener("click", cerrar);
     modal.addEventListener("click", function (e) { if (e.target === modal) cerrar(); });
     marco.addEventListener("load", function () {
+      if (marco.src === "about:blank" || modal.hidden) return;
       cargas++;
       try {
         var d = marco.contentDocument;
+        if (!d || !d.body || !d.body.childElementCount) throw new Error("bloqueado");
         d.addEventListener("keydown", function (e) { if (e.key === "Escape" && !d.querySelector(".overlay.open")) cerrar(); });
         d.addEventListener("submit", function () { cargas++; });
-      } catch (err) { /* otra página fuera del sitio */ }
+      } catch (err) {
+        // el servidor no deja abrir el sitio en un marco (X-Frame-Options): se abre la página normal
+        var url = modal.querySelector(".pc-nueva").href;
+        cerrar(); location.href = url;
+      }
     });
   }
   function abrir(url, titulo) {
@@ -390,7 +396,7 @@ document.addEventListener("change", function (e) {
   function cerrar() {
     if (!modal || modal.hidden) return;
     var cambio = cargas > 1;  // se guardó algo o se navegó dentro
-    modal.hidden = true; marco.src = "about:blank";
+    modal.hidden = true; marco.removeAttribute("src");
     document.body.classList.remove("pc-abierto");
     var ev = new CustomEvent("pantalla-cerrada", { detail: { cambio: cambio }, cancelable: true });
     if (cambio && document.dispatchEvent(ev)) location.reload();

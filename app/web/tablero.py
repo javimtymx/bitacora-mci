@@ -92,13 +92,20 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
     n_ses = len({h.sesion_id for h in hall} | {o.sesion_id for o in objs})
     ideas = list(db.scalars(select(Idea).where(Idea.area_id == area.id, Idea.creado >= utcnow() - _td(days=90))
                             .order_by(Idea.actualizado.desc())))
-    d = diagnostico.ultimo(db, area.id)
-    return {"tablero": _tablero_tareas(db, area, preds, comps, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
+    # el tablero de tareas no depende del mes elegido (el mes solo cambia el resultado de la MCI): siempre muestra los
+    # abiertos y lo cerrado de las semanas recientes con movimiento, contadas desde la semana actual
+    sem_hoy = semana_iso(hoy())
+    if sem_hoy == sem:
+        comps_tt = comps
+    else:
+        sems_hoy = _semanas_vista(db, area, preds, sem_hoy)
+        comps_tt = list(db.scalars(select(Compromiso).where(Compromiso.area_id == area.id, Compromiso.semana.in_(sems_hoy))))
+    return {"tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
             "abiertos": abiertos, "pendientes_sem": {c.semana for c in abiertos},
             "temas": sorted(temas.items(), key=lambda x: -x[1])[:5], "tipos": sorted(tipos.items(), key=lambda x: -x[1][0]),
             "n_ses": n_ses, "ideas": ideas[:5], "ideas_estado": {k: sum(1 for i in ideas if i.estado == k)
                                                                    for k in ("propuesta", "validada", "en_curso", "implementada")},
-            "diag": d}
+            "diag": None}
 
 
 from ..services.reporte_semanal import COLORES_GRUPO  # compartidos con la junta semanal
@@ -177,7 +184,7 @@ def _resumen_areas(db: Session, areas: list[Area], sem: str, rachas_mci: dict[in
         cu = seguimiento.cumplimiento(comps, excs)
         out.append({"area": a, "ganando": rachas.count("ganando"), "perdiendo": rachas.count("perdiendo"),
                     "total": len(rachas), "pct": cu.pct,
-                    "diag": diagnostico.ultimo(db, a.id, sem)})
+                    })
     return out
 
 
@@ -202,7 +209,7 @@ def tablero(request: Request, area: str = "todas", mes: str | None = None, db: S
                 if p.usuario.en_indicador_personas is not False]  # Configurar › Usuarios decide quién aparece
     sems8 = indicadores.semanas_mes(mes) or [sem]  # semanas del mes evaluado (seguimiento semanal)
     tiras = indicadores.semanas_persona(db, [p.usuario.id for p in personas], sems8)
-    diags = [d for d in (diagnostico.ultimo(db, a.id, sem) for a in areas) if d]
+    diags = []  # el diagnóstico semanal de GuardIA se retiró
     sin_rem = sum(1 for c in db.scalars(select(Compromiso).where(Compromiso.estado == "no_cumplido"))
                   if seguimiento.sin_remediacion(c) and (not sel or c.area_id == sel.id))
     cons = _consolidado_area(db, sel, sem, sems8) if sel else None
@@ -265,11 +272,7 @@ def kardex(mid: int, request: Request, semana: str | None = None, db: Session = 
         cs = [c for c in comps_sem if c.predictiva_id == p.id]
         hechos = sum(1 for c in cs if c.estado == "cumplido")
         preds.append((p, hechos, len(cs)))
-    diags: dict[str, DiagnosticoSemanal] = {}
-    for d in db.scalars(select(DiagnosticoSemanal).where(DiagnosticoSemanal.area_id == m.area_id,
-                                                         DiagnosticoSemanal.semana.in_(sems))
-                        .order_by(DiagnosticoSemanal.semana)):
-        diags[indicadores.mes_de(d.semana)] = d  # el último diagnóstico de cada mes
+    diags: dict = {}  # el diagnóstico semanal de GuardIA se retiró
     ev_por_mes: dict[str, list[str]] = {}
     for ms, t in eventos_mes:
         ev_por_mes.setdefault(ms, []).append(t)
@@ -279,7 +282,7 @@ def kardex(mid: int, request: Request, semana: str | None = None, db: Session = 
         prev = mensual[i - 1] if i else None
         mov = p.valor - prev.valor if (p.valor is not None and prev and prev.valor is not None) else None
         filas.append({"p": p, "mov": mov, "eventos": ev_por_mes.get(p.semana, []), "diag": diags.get(p.semana)})
-    ultimo_diag = diagnostico.ultimo(db, m.area_id)
+    ultimo_diag = None
     dec_obj = 1 if (sr.version and sr.version.tipo_meta == "acumulado") else dec
     grafica = graficas.kardex(SimpleNamespace(puntos=mensual), eventos_mes, unidad, dec, periodo="mes",
                               etiqueta=lambda x: indicadores.nombre_mes(x, False)[:3])
@@ -402,40 +405,15 @@ def _guardar_predictivas(db: Session, u: Usuario, form, sem: str) -> int:
 # ---------------------------------------------------------------- diagnóstico IA por área
 
 @router.get("/diagnostico")
-def ver_diagnostico(request: Request, area: str | None = None, semana: str | None = None,
-                    db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
-    areas = _areas(db)
-    if not areas:
-        raise HTTPException(404, "No hay indicadores configurados.")
-    sel = next((a for a in areas if a.clave == area), None) or \
-        next((a for a in areas if a.id == u.area_id), None) or areas[0]
-    sem = semana or semana_iso(hoy())
-    d = diagnostico.ultimo(db, sel.id, sem) or diagnostico.ultimo(db, sel.id)
-    estados = {a.id: diagnostico.ultimo(db, a.id, sem) for a in areas}
-    previas = list(db.scalars(select(RecomendacionIA).where(RecomendacionIA.area_id == sel.id,
-                                                            RecomendacionIA.ejecucion.is_not(None))
-                              .order_by(RecomendacionIA.semana.desc()).limit(6)))
-    hist = list(db.scalars(select(DiagnosticoSemanal).where(DiagnosticoSemanal.area_id == sel.id)
-                           .order_by(DiagnosticoSemanal.creado.desc()).limit(8)))
-    return render(request, "diagnostico.html", u, "diagnostico", areas=areas, sel=sel, d=d, sem=sem, estados=estados,
-                  previas=previas, hist=hist, efect=diagnostico.efectividad(db, sel.id),
-                  inv_usadas=diagnostico.investigaciones_usadas(db, sem),
-                  inv_max=parametros.get(db, "investigaciones_por_semana"),
-                  prompt=diagnostico.prompt_vigente(db, sel), puede=u.es_direccion or u.area_id == sel.id)
+def ver_diagnostico(request: Request, u: Usuario = Depends(usuario_actual)):
+    """El diagnóstico semanal de GuardIA por área se retiró (ni en el tablero ni en segundo plano)."""
+    return ir("/")
 
 
 @router.post("/diagnostico/generar")
-def generar_diagnostico(request: Request, area: str = Form(...), pregunta: str = Form(""),
-                        db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
-    a = db.scalar(select(Area).where(Area.clave == area))
-    if not a or not (u.es_direccion or u.area_id == a.id):
-        raise HTTPException(403)
-    try:
-        diagnostico.generar(db, a, usuario_id=u.id, pregunta_manual=pregunta.strip() or None)
-        flash(request, "Diagnóstico generado." + (" Incluye investigación profunda." if pregunta.strip() else ""))
-    except (ia.IANoDisponible, ValueError) as e:
-        flash(request, f"No se pudo generar el diagnóstico: {str(e)[:160]}", "error")
-    return ir(f"/diagnostico?area={a.clave}")
+def generar_diagnostico(request: Request, u: Usuario = Depends(usuario_actual)):
+    flash(request, "El diagnóstico de GuardIA por área ya no está disponible.", "error")
+    return ir("/")
 
 
 @router.get("/recomendaciones/{rid}/compromiso")

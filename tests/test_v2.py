@@ -27,8 +27,7 @@ def _mci(db, clave="ventas-base"):
 
 def test_paginas_nuevas(admin, db):
     m = _mci(db)
-    for url in ["/", "/?area=ventas", "/mi-semana", f"/kardex/{m.id}", "/indicadores/captura", "/diagnostico",
-                "/diagnostico?area=retencion", "/admin/prompts", "/voz-cliente", "/voz-cliente?tipo=objeciones",
+    for url in ["/", "/?area=ventas", "/mi-semana", f"/kardex/{m.id}", "/indicadores/captura", "/admin/prompts", "/voz-cliente", "/voz-cliente?tipo=objeciones",
                 "/circulo", "/sesiones/nueva", "/admin/catalogo"]:
         r = admin.get(url)
         assert r.status_code == 200, (url, r.text[:400])
@@ -97,57 +96,16 @@ def test_clasificacion_compromisos(db):
     assert (pt.cumplidos, pt.remediados, pt.solo_texto) == (1, 1, 2)
 
 
-def test_diagnostico_con_investigacion_y_seguimiento(admin, db, fake, monkeypatch):
-    from app.cli import especialistas
-    from app.config import get_settings
-    monkeypatch.setattr(get_settings(), "inicio_seguimiento", "2026-W01")  # la recomendación previa cae después del inicio
-    especialistas()
-    assert db.scalar(select(PromptArea).where(PromptArea.especialidad.like("%venta consultiva%")))
-    fake.respuestas = [
-        {"veredicto": "perdiendo", "titular": "Pierde 3 semanas", "lectura": "...", "evaluacion": [],
-         "recomendaciones": [{"texto": "Secuencia de 3 toques al webinar", "tecnica": "Social selling", "impacto": "alto"}],
-         "investigacion": {"requerida": True, "pregunta": "¿Tasa de conversión de webinar a cita?"}},
-        {"veredicto": "perdiendo", "titular": "Pierde 3 semanas (con investigación)", "lectura": "...", "evaluacion": [],
-         "recomendaciones": [{"texto": "Secuencia de 3 toques en 48 h a los asistentes del webinar con propuesta de cita", "tecnica": "Social selling", "impacto": "alto"}],
-         "investigacion": {"requerida": False}}]
-    r = admin.post("/diagnostico/generar", data={"area": "ventas"}, follow_redirects=False)
-    assert r.status_code == 303
-    d = db.scalar(select(DiagnosticoSemanal))
-    assert d.investigacion["fuentes"][0]["url"].startswith("https://") and "48 h" in d.recomendaciones[0].texto
-    assert "venta consultiva" in (fake.systems[0] or "")
-    rec = d.recomendaciones[0]
-    # la recomendación se convierte en compromiso
-    parametros.set_(db, "ia_revision_obligatoria", False, None, "prueba")
-    db.commit()
-    m = _mci(db)
-    p = db.scalar(select(Predictiva).where(Predictiva.mci_id == m.id))
-    assert "48 h" in admin.get(f"/compromisos?rec={rec.id}").text
-    admin.post("/compromisos", data={"area_id": m.area_id, "predictiva_id": p.id, "responsable_id": _manuel(db).id,
-                                     "texto": rec.texto, "fecha_limite": hoy().isoformat(), "recomendacion_id": rec.id})
-    db.expire_all()
-    assert db.get(RecomendacionIA, rec.id).estado == "convertida"
-    # la semana siguiente la IA recibe la recomendación con lo que pasó y la evalúa
-    rec.semana = semana_iso(hoy() - timedelta(weeks=1))
-    d.semana = rec.semana
-    db.commit()
-    fake.respuestas = [{"veredicto": "en_riesgo", "titular": "t", "lectura": "l",
-                        "evaluacion": [{"codigo": f"R{rec.id}", "ejecucion": "parcial", "efecto": "subió 1 pt"}],
-                        "recomendaciones": [], "investigacion": {"requerida": False}}]
+def test_diagnostico_de_guardia_retirado(admin, db, fake):
+    """El diagnóstico semanal por área se quitó del tablero, del menú y de los trabajos en segundo plano."""
+    from app import jobs
+    html = admin.get("/?area=ventas").text
+    assert "tb-diag" not in html and "Abrir diagnóstico completo" not in html and 'href="/diagnostico' not in html
+    assert admin.get("/diagnostico", follow_redirects=False).headers["location"] == "/"
+    n = len(fake.prompts)
     admin.post("/diagnostico/generar", data={"area": "ventas"})
-    assert f"R{rec.id}" in fake.prompts[-1] and "1 compromiso(s) creados" in fake.prompts[-1]
-    db.expire_all()
-    assert db.get(RecomendacionIA, rec.id).ejecucion == "parcial"
-    assert "subió 1 pt" in admin.get("/diagnostico?area=ventas").text
-
-
-def test_limite_de_investigaciones(admin, db, fake):
-    parametros.set_(db, "investigaciones_por_semana", 0, None, "prueba")
-    db.commit()
-    fake.respuestas = [{"veredicto": "perdiendo", "lectura": "l", "recomendaciones": [],
-                        "investigacion": {"requerida": True, "pregunta": "¿x?"}}]
-    admin.post("/diagnostico/generar", data={"area": "ventas"})
-    assert fake.investigaciones == [] and db.scalar(select(DiagnosticoSemanal)).investigacion is None
-
+    assert len(fake.prompts) == n
+    assert "retirado" in jobs.TAREAS["diagnostico-semanal"](db) and len(fake.prompts) == n
 
 def _crear_compromiso_sesion(db):
     from app.models import Area

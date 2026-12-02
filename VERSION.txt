@@ -1,2 +1,2 @@
-bf88fa3 Compromisos: fecha de registro en el tablero, modal de pantalla completa y detalle legible
-2026-12-02 09:41:06 -0600
+9bb0653 Se retira el diagnóstico semanal de GuardIA por área: tablero, kardex, menú, página y tarea programada
+2026-12-02 10:01:57 -0600

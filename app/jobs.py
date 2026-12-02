@@ -26,8 +26,7 @@ TAREAS = {
     "ejecutar-acciones": lambda db: (f"{acciones.ejecutar_pendientes(db)} acciones ejecutadas; "
                                      f"{propuesta_valor.reanudar_atoradas(db)} propuestas de valor reanudadas"),
     "sync-cfdi": lambda db: f"{cfdi.sincronizar(db)} comprobantes leídos",
-    "diagnostico-semanal": lambda db: (f"{diagnostico.semanal_todas(db)} diagnósticos generados"
-                                       if parametros.get(db, "auto_diagnostico_semanal") else "desactivado en parámetros"),
+    "diagnostico-semanal": lambda db: "retirado: el diagnóstico semanal de GuardIA ya no se genera",
 }
 
 
