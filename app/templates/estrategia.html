@@ -39,7 +39,7 @@
 
 <section class="card pad"><h2>Compromisos ligados</h2>
   <div class="tbl"><table><thead><tr><th>Sem.</th><th>Responsable</th><th>Compromiso</th><th>Estado</th><th></th></tr></thead><tbody>
-  {% for c in st.lista|reverse %}<tr><td>{{ num_semana(c.semana) }}</td><td>{{ c.responsable.nombre }}</td><td>{{ c.texto }}</td><td><span class="tag {{ 'g' if c.estado=='cumplido' else 'r' if c.estado=='no_cumplido' else 'b' }}">{{ c.estado.replace('_',' ') }}</span></td><td><a class="lnk" href="/compromisos/{{ c.id }}">Abrir</a></td></tr>
+  {% for c in st.lista|reverse %}<tr><td>{{ num_semana(c.semana) }}</td><td>{{ c.responsable.nombre }}</td><td>{{ c.texto }}</td><td><span class="tag {{ 'g' if c.estado=='cumplido' else 'r' if c.estado=='no_cumplido' else 'b' }}">{{ c.estado.replace('_',' ') }}</span></td><td><a class="lnk" href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">Abrir</a></td></tr>
   {% else %}<tr><td colspan="5" class="muted">Aún no hay compromisos ligados. Al capturar un compromiso, elige esta estrategia.</td></tr>{% endfor %}</tbody></table></div>
 </section>
 {% endblock %}

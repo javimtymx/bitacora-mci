@@ -1,2 +1,2 @@
-b958526 Tablero de tareas: el alta rápida de compromisos se guarda sin revisión de GuardIA
-2026-12-02 09:17:08 -0600
+bf88fa3 Compromisos: fecha de registro en el tablero, modal de pantalla completa y detalle legible
+2026-12-02 09:41:06 -0600

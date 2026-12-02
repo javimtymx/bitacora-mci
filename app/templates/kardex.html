@@ -36,7 +36,7 @@
   {% endfor %}</section>
 <section class="card pad"><div class="row between"><h2>Tareas del indicador · S{{ num_semana(sem) }}</h2><a class="btn yellow sm" href="/compromisos#nuevo-compromiso">{{ icon('plus', 16) }}Nuevo compromiso</a></div>
   <div class="tbl"><table><thead><tr><th>Compromiso</th><th>Responsable</th><th>Vence</th><th>Estado</th></tr></thead><tbody>
-  {% for c in comps_sem %}<tr><td><a href="/compromisos/{{ c.id }}">{{ c.texto }}</a></td><td class="small">{{ c.responsable.nombre }}</td><td class="small">{{ fmt_dia(c.remediacion.nueva_fecha if c.remediacion else c.fecha_limite) }}</td>
+  {% for c in comps_sem %}<tr><td><a href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">{{ c.texto }}</a></td><td class="small">{{ c.responsable.nombre }}</td><td class="small">{{ fmt_dia(c.remediacion.nueva_fecha if c.remediacion else c.fecha_limite) }}</td>
     <td>{% if c.estado=='cumplido' %}<span class="tag g">Cumplido</span>{% elif c.estado=='no_cumplido' %}<span class="tag r">{{ 'Sin remediación' if not c.remediacion else 'Remediación ' ~ c.remediacion.estado }}</span>{% elif c.estado=='cancelado' %}<span class="tag n">Cancelado</span>{% else %}<span class="tag b">Abierto {{ c.avance }}%</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="4" class="muted">Sin compromisos ligados a este indicador esta semana.</td></tr>{% endfor %}</tbody></table></div></section>
 </div>

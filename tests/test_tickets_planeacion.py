@@ -593,6 +593,29 @@ def test_visor_en_tablero_con_texto_completo_y_notas(admin, db):
         html = admin.get(url).text
         assert 'data-visor' in html and 'id="rp-visor"' in html and "visor_evidencias.js" in html
         assert "Dos de cinco clientes ya respondieron" in html and largo.strip()[-60:] in html
+        assert f'href="/compromisos/{c.id}"' in html and "data-pantalla=" in html  # se abre en modal de pantalla completa
+    assert ">Registro<" in admin.get(f"/?area={a.clave}").text  # fecha de registro en el tablero de tareas
+    c.texto = ("Entregar el prototipo KPI 360 con el analítico por módulo de SAFE y MVE para revisión: informe en extenso. "
+               "Subtareas: (1) armar el informe por rubro - 25%; (2) incorporar los artículos citados - 50%. Dependencia: ninguna.")
+    db.commit()
+    html = admin.get(f"/compromisos/{c.id}").text
+    assert 'class="cmp-titulo"' in html and "Detalle del compromiso" in html and "<li>armar el informe por rubro - 25%</li>" in html
+
+
+def test_compromiso_largo_se_lee_con_titulo_corto_y_lista():
+    from app.web.base import _legible
+    t = ("Entregar a más tardar el vie 27-nov la versión 2 del prototipo KPI 360 de Mahle Thermal Río Bravo, con el analítico "
+         "por módulo de SAFE: informe en extenso con índice. Subtareas: (1) armar el informe por rubro - 25%; (2) incorporar "
+         "el texto oficial vigente de los artículos citados - 50%; (3) compartirlo con Manuel Coronado - 75%. Dependencia: "
+         "ninguna externa. El prototipo sigue en desarrollo.")
+    lg = _legible(t)
+    assert lg["titulo"].startswith("Entregar a más tardar") and len(lg["titulo"]) < 200
+    ol = next(b for b in lg["bloques"] if b["tipo"] == "ol")
+    assert ol["items"][0] == "armar el informe por rubro - 25%" and len(ol["items"]) == 3
+    assert any(b.get("etq") == "Dependencia" for b in lg["bloques"])
+    todo = " ".join(b.get("txt", "") + " " + " ".join(b.get("items", [])) for b in lg["bloques"])
+    assert "El prototipo sigue en desarrollo." in todo  # no se pierde nada del texto
+    assert _legible("Llamar a 5 clientes del análisis de riesgo") == {"titulo": "Llamar a 5 clientes del análisis de riesgo", "bloques": []}
 
 
 def test_marca_de_sospecha_en_tablero_y_pdf_en_visor(admin, db):

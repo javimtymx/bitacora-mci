@@ -86,6 +86,49 @@ def _hora_local(dt) -> str:
     return (dt - _td(hours=6)).strftime("%d/%m/%Y %H:%M") if dt else "—"
 
 
+def _legible(texto: str) -> dict:
+    """Un compromiso largo en algo que se lee: un título corto y el detalle en párrafos, con las enumeraciones
+    «(1) … (2) …» como lista y las etiquetas («Subtareas:», «Dependencia:») resaltadas. No quita nada del texto."""
+    t = " ".join((texto or "").split())
+    if len(t) <= 180:
+        return {"titulo": t, "bloques": []}
+    corte = None
+    i = t.find(": ")
+    if 20 <= i <= 200:
+        corte = i
+    else:
+        m = re.search(r"[.;] (?=[A-ZÁÉÍÓÚÑ(])", t)
+        if m and 20 <= m.start() <= 200:
+            corte = m.start()
+    titulo = t[:corte] if corte else t[:160].rsplit(" ", 1)[0] + "…"
+    bloques = []
+
+    def parrafos(txt: str):
+        for o in re.split(r"(?<=[.])\s+(?=[A-ZÁÉÍÓÚÑ¿])", txt.strip()):
+            o = o.strip()
+            if not o:
+                continue
+            m2 = re.match(r"^([A-ZÁÉÍÓÚÑ][\wáéíóúñ ]{2,28}):\s*(.*)$", o)
+            bloques.append({"tipo": "p", "etq": m2.group(1) if m2 else "", "txt": m2.group(2) if m2 else o})
+
+    partes = re.split(r"\((\d{1,2})\)\s+", t)
+    if len(partes) >= 5:  # al menos dos elementos numerados
+        parrafos(partes[0])
+        items, resto = [], ""
+        for n in range(1, len(partes), 2):
+            it = partes[n + 1].strip()
+            if n + 2 >= len(partes):  # el último: lo que sigue después del primer punto es otro párrafo
+                m3 = re.search(r"(?<=[.])\s+(?=[A-ZÁÉÍÓÚÑ])", it)
+                if m3:
+                    it, resto = it[:m3.start()], it[m3.end():]
+            items.append(it.rstrip(";").strip())
+        bloques.append({"tipo": "ol", "items": items})
+        parrafos(resto)
+    else:
+        parrafos(t)
+    return {"titulo": titulo, "bloques": bloques}
+
+
 def _tamano(n: int) -> str:
     n = n or 0
     return f"{n} B" if n < 1024 else (f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB")
@@ -125,7 +168,7 @@ from ..models import TIPOS_OPORTUNIDAD as _TIPOS_OP  # noqa: E402
 TEMPLATES.env.globals.update(tipos_oportunidad=_TIPOS_OP, fmt_fecha=util.fmt_fecha, fmt_dia=util.fmt_dia, dias_desde=util.dias_desde,
                              num_semana=util.num_semana, md=md, valor=valor, menu_lateral=accesos.menu_lateral,
                              puede_menu=accesos.puede,
-                             hora_local=_hora_local, tamano=_tamano,
+                             hora_local=_hora_local, tamano=_tamano, legible=_legible,
                              meta_partes=lambda v, unidad="", dec=1: _meta_partes(v, unidad, dec),
                              guardia=Markup('Guard<span class="gia" title="Inteligencia Artificial">IA</span> OneCore'))
 

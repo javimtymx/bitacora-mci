@@ -350,3 +350,57 @@ document.addEventListener("change", function (e) {
   var parcial = f.querySelector("[data-oc-nivel]:checked").value === "parcial";
   box.hidden = !parcial; t.required = parcial; t.minLength = parcial ? 10 : 0;
 });
+
+/* Modal de pantalla completa: <a data-pantalla href="/compromisos/12"> abre la página encima, sin salir de donde se
+   está; se cierra con ✕, Esc o clic fuera (no hace falta «atrás» del navegador). Ctrl/⌘+clic sigue abriendo pestaña.
+   Si dentro se guardó algo, al cerrar avisa con el evento «pantalla-cerrada» (o recarga la página si nadie lo atiende). */
+(function () {
+  "use strict";
+  var modal = null, marco = null, cargas = 0;
+  function crear() {
+    modal = document.createElement("div");
+    modal.className = "pc-modal"; modal.hidden = true;
+    modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
+    modal.innerHTML = '<div class="pc-caja"><div class="pc-bar"><b class="pc-tit"></b><a class="pc-nueva" target="_blank" rel="noopener">Abrir en pestaña nueva ↗</a>' +
+      '<button type="button" class="pc-cerrar" aria-label="Cerrar" title="Cerrar (Esc)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
+      '<iframe title="Detalle"></iframe></div>';
+    document.body.appendChild(modal);
+    marco = modal.querySelector("iframe");
+    modal.querySelector(".pc-cerrar").addEventListener("click", cerrar);
+    modal.addEventListener("click", function (e) { if (e.target === modal) cerrar(); });
+    marco.addEventListener("load", function () {
+      cargas++;
+      try {
+        var d = marco.contentDocument;
+        d.addEventListener("keydown", function (e) { if (e.key === "Escape" && !d.querySelector(".overlay.open")) cerrar(); });
+        d.addEventListener("submit", function () { cargas++; });
+      } catch (err) { /* otra página fuera del sitio */ }
+    });
+  }
+  function abrir(url, titulo) {
+    if (!modal) crear();
+    cargas = 0;
+    modal.querySelector(".pc-tit").textContent = titulo || "";
+    modal.querySelector(".pc-nueva").href = url;
+    marco.src = url;
+    modal.hidden = false;
+    document.body.classList.add("pc-abierto");
+    modal.querySelector(".pc-cerrar").focus();
+  }
+  function cerrar() {
+    if (!modal || modal.hidden) return;
+    var cambio = cargas > 1;  // se guardó algo o se navegó dentro
+    modal.hidden = true; marco.src = "about:blank";
+    document.body.classList.remove("pc-abierto");
+    var ev = new CustomEvent("pantalla-cerrada", { detail: { cambio: cambio }, cancelable: true });
+    if (cambio && document.dispatchEvent(ev)) location.reload();
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[data-pantalla]");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    if (document.documentElement.classList.contains("embebido")) return;  // ya estamos dentro del modal
+    e.preventDefault();
+    abrir(a.getAttribute("href"), a.dataset.pantalla || "");
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal && !modal.hidden) cerrar(); });
+})();

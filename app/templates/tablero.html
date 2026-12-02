@@ -67,7 +67,7 @@
   <div class="ci-per"><span class="av" aria-hidden="true">{{ c.responsable.nombre.split()[0][:1] }}{{ (c.responsable.nombre.split()[1:] or [''])[0][:1] }}</span><span>{{ c.responsable.nombre }}</span></div>
   <div class="ci-fec small"><span class="muted">Vence</span><b>{{ fmt_dia(c.remediacion.nueva_fecha if c.remediacion else c.fecha_limite) }}</b></div>
   <div class="ci-av"><span class="barra" aria-hidden="true"><span style="width:{{ c.avance }}%"></span></span><span class="small muted">{{ c.avance }}%</span></div>
-  <a class="lnk ci-ab" href="/compromisos/{{ c.id }}">Abrir</a>
+  <a class="lnk ci-ab" href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">Abrir</a>
 </div>
 {%- endmacro %}
 <section class="card pad" id="metas"><div class="row between" style="align-items:flex-start">
@@ -148,7 +148,7 @@
   tabs.forEach(function (t) { t.addEventListener("click", function () { ver(t.dataset.vista); }); });
   try { var g = localStorage.getItem("tablero-vista"); if (g) ver(g); } catch (e) {}
 })();
-</script><script src="/static/js/tablero_tareas.js?v=4"></script>{% endblock %}
+</script><script src="/static/js/tablero_tareas.js?v=5"></script>{% endblock %}
 {% block modals %}{% if cons %}
 {% include "_modal_compromiso.html" %}
 {% for g in cons.grupos %}{% for p, v, fila in g.filas %}{% for c in fila[:-1] if c.compromisos %}

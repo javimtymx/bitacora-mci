@@ -70,7 +70,7 @@
 <tr class="tt-fila" data-persona="{{ c.responsable_id }}" data-color="{{ e.color }}"
     data-texto="{{ (c.texto ~ ' ' ~ (rem.causa ~ ' ' ~ rem.accion if rem else '') ~ ' ' ~ (nota.texto if nota else ''))|lower }}">
   <td class="tt-borde"></td>
-  <td class="jt-txt"><a href="/compromisos/{{ c.id }}" class="jt-link"><span class="tt-fol">CMP-{{ '%04d' % c.id }}</span> <span class="pl">{{ c.texto }}</span></a>{{ visor.boton_sospecha(c) }}
+  <td class="jt-txt"><a href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}" class="jt-link"><span class="tt-fol">CMP-{{ '%04d' % c.id }}</span> <span class="pl">{{ c.texto }}</span></a>{{ visor.boton_sospecha(c) }}
     {% if rem %}<div class="rp-rem"><b>Causa:</b> <span class="pl">{{ rem.causa }}</span><br><b>Acción:</b> <span class="pl">{{ rem.accion }}</span> · <b>Nueva fecha:</b> {{ fecha(rem.nueva_fecha) }}</div>
     {% elif c.estado == 'no_cumplido' %}<div class="rp-rem r"><b>Sin remediación registrada.</b></div>{% endif %}
     {% if nota %}<div class="rp-notav"><b>Nota {{ hora_local(nota.creado)[:10] }} · {{ nota.usuario.nombre if nota.usuario else '' }}:</b> <span class="pl">{{ nota.texto }}</span></div>{% endif %}

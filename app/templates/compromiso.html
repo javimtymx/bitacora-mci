@@ -3,7 +3,8 @@
 {% block content %}
 <div class="top">
   <div class="col" style="gap:4px"><span class="muted small"><a href="/compromisos">Compromisos</a> · CMP-{{ '%04d' % c.id }} · semana {{ num_semana(c.semana) }}</span>
-    <h1 style="font-size:22px;max-width:900px">{{ c.texto }}</h1></div>
+    {% set lg = legible(c.texto) %}<h1 class="cmp-titulo">{{ lg.titulo }}</h1>
+    <span class="muted small">Registrado por {{ c.autor.nombre }} el {{ hora_local(c.creado) }}</span></div>
   <div class="row">{{ estado_comp(c, seg) }}{{ hist.boton('hist-comp', ediciones|length) }}
     {% if puede and c.estado == 'abierto' %}<button class="btn sm soft" type="button" data-open="ed-comp">{{ icon('edit', 15) }}Editar</button>{% endif %}</div>
 </div>
@@ -12,6 +13,12 @@
   {% if u.rol == 'admin' %}<a class="btn sm dark" href="/compromisos/eliminaciones#sol-{{ sol_elim.id }}">Revisar solicitud</a>{% endif %}</div>{% endif %}
 <div class="grid2" style="grid-template-columns:2fr 1fr">
 <div class="col" style="gap:20px">
+  {% if lg.bloques %}
+  <section class="card pad cmp-detalle" aria-label="Detalle del compromiso">
+    <h3>Detalle del compromiso</h3>
+    {% for b in lg.bloques %}{% if b.tipo == 'ol' %}<ol>{% for it in b['items'] %}<li>{{ it }}</li>{% endfor %}</ol>
+    {% else %}<p>{% if b.etq %}<b>{{ b.etq }}:</b> {% endif %}{{ b.txt }}</p>{% endif %}{% endfor %}
+  </section>{% endif %}
   <section class="card pad">
     <div class="grid4">
       <div class="col" style="gap:2px"><span class="lbl">Responsable</span><b>{{ c.responsable.nombre }}</b></div>
@@ -21,7 +28,7 @@
       <div class="col" style="gap:2px"><span class="lbl">Fecha límite</span><b>{{ fmt_dia(c.fecha_limite) }}</b></div>
     </div>
     {% if c.estrategia %}<div class="small">Estrategia: <a href="/estrategias/{{ c.estrategia.id }}">{{ c.estrategia.nombre }}</a></div>{% endif %}
-    <div class="row">{{ avance(c.avance) }}<span class="muted small">Registrado por {{ c.autor.nombre }} el {{ fmt_fecha(c.creado) }}</span></div>
+    <div class="row">{{ avance(c.avance) }}</div>
     {% if puede and c.estado == 'abierto' %}
     <div class="row" style="border-top:1px solid var(--line);padding-top:14px">
       <form method="post" action="/compromisos/{{ c.id }}/avance" class="row">

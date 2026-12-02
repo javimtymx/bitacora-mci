@@ -39,7 +39,7 @@
   <tbody>{% for c in recientes %}
     <tr class="{{ 'hl' if seg.vencido(c) }}"><td>CMP-{{ '%04d' % c.id }}</td><td>{{ estado_comp(c, seg) }}</td><td>{{ c.area.nombre }}</td><td>{{ c.responsable.nombre }}</td>
     <td>{{ c.texto }}</td><td>{{ fmt_fecha(c.remediacion.nueva_fecha if c.remediacion else c.fecha_limite) }}</td><td>{{ avance(c.avance) }}</td>
-    <td><a class="lnk" href="/compromisos/{{ c.id }}">{{ icon('eye') }}Detalles</a></td></tr>
+    <td><a class="lnk" href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">{{ icon('eye') }}Detalles</a></td></tr>
   {% else %}<tr><td colspan="8" class="muted">Aún no hay compromisos. Registra el primero de la semana.</td></tr>{% endfor %}</tbody></table></div>
 </section>
 {% endblock %}
