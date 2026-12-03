@@ -1,2 +1,2 @@
-f202f84 Círculo: el administrador fija los puntos de la votación por círculo; 10 puntos por omisión
-2026-12-03 13:02:50 -0600
+26c12d4 Círculo: reabrir votación (solo administrador, conserva votos) y confirmación al cerrarla
+2026-12-03 13:08:43 -0600

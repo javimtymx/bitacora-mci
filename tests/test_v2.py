@@ -502,3 +502,21 @@ def test_admin_cambia_los_puntos_de_la_votacion_del_circulo(admin, manuel, db):
     db.expire_all()
     c = db.get(CirculoInnovacion, c.id)
     assert (c.puntos_por_persona, c.max_por_iniciativa) == (12, 4) and "Cambiar puntos" in admin.get(f"/circulo/{c.id}").text
+
+
+def test_reabrir_votacion_cerrada_por_error_solo_admin(admin, manuel, db):
+    from app.models import Iniciativa, Voto
+    admin.post("/circulo", data={"mes": "2026-12"})
+    c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()))
+    ini = Iniciativa(circulo_id=c.id, orden=1, titulo="X", descripcion="d", fuentes={"ideas": [1]})
+    db.add(ini)
+    c.estado = "votacion"
+    db.commit()
+    manuel.post(f"/circulo/{c.id}/votar", data={"iniciativa_id": ini.id, "puntos": 2})
+    assert 'data-open="cerrar-voto"' in admin.get(f"/circulo/{c.id}").text  # cerrar pide confirmación
+    admin.post(f"/circulo/{c.id}/cerrar-votacion")
+    assert "Reabrir votación" in admin.get(f"/circulo/{c.id}").text
+    assert manuel.post(f"/circulo/{c.id}/reabrir-votacion").status_code == 403
+    admin.post(f"/circulo/{c.id}/reabrir-votacion")
+    db.expire_all()
+    assert db.get(CirculoInnovacion, c.id).estado == "votacion" and db.scalar(select(Voto)).puntos == 2  # votos conservados

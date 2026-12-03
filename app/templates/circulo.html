@@ -43,7 +43,7 @@
     {% for ini, pts in conteo %}<div style="display:grid;grid-template-columns:26px minmax(0,1fr) 34px;gap:10px;align-items:center;padding:6px 0"><span style="width:24px;height:24px;border-radius:50%;background:{{ colores.get(ini.cuadrante,'#8A949E') }};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center">{{ ini.orden }}</span>
       <div><div class="small" style="font-weight:600">{{ ini.titulo }}</div><div class="meter" style="margin-top:6px"><span style="width:{{ pts / mx * 100 }}%;background:{{ colores.get(ini.cuadrante,'#8A949E') }}"></span></div></div><b style="text-align:right">{{ pts }}</b></div>{% endfor %}
   {% else %}<span class="small muted">Los resultados se muestran al cerrar la votación. Ya votaron: {% for uid in votaron %}{{ nombres[uid].nombre }}{{ ', ' if not loop.last }}{% else %}nadie aún{% endfor %}.</span>
-    {% if u.es_lider %}<form method="post" action="/circulo/{{ c.id }}/cerrar-votacion"><button class="btn dark" style="width:100%">Cerrar votación y pasar a decisiones</button></form>{% endif %}{% endif %}
+    {% if u.es_lider %}<button type="button" class="btn dark" style="width:100%" data-open="cerrar-voto">Cerrar votación y pasar a decisiones</button>{% endif %}{% endif %}
 </section></div>
 
 {% if ranking %}
@@ -106,7 +106,7 @@
 
 {% if c.estado in ('decisiones','cerrado') %}
 <form class="card pad" method="post" action="/circulo/{{ c.id }}/decisiones" id="decisiones">
-  <div class="row between"><h2>Decisiones del círculo</h2>{% if c.estado=='cerrado' %}<span class="tag g">Cerrado</span>{% endif %}</div>
+  <div class="row between"><h2>Decisiones del círculo</h2>{% if c.estado == 'decisiones' and u.rol == 'admin' %}<button class="btn sm ghost" type="submit" form="reabrir-voto" title="Solo el administrador; los votos se conservan">{{ icon('refresh', 15) }}Reabrir votación</button>{% endif %}{% if c.estado=='cerrado' %}<span class="tag g">Cerrado</span>{% endif %}</div>
   <div class="tbl"><table><thead><tr><th class="num">#</th><th>Iniciativa</th><th class="num">Puntos</th><th>Decisión</th><th>Responsable</th><th>Primera revisión</th></tr></thead><tbody>
   {% for ini, pts in conteo %}<tr><td class="num"><b>{{ ini.orden }}</b></td><td><b>{{ ini.titulo }}</b></td><td class="num">{{ pts }}</td>
     {% if c.estado == 'decisiones' %}
@@ -122,6 +122,12 @@
 {% endif %}
 {% endblock %}
 {% block modals %}
+{% if c.estado == 'decisiones' and u.rol == 'admin' %}<form id="reabrir-voto" method="post" action="/circulo/{{ c.id }}/reabrir-votacion" hidden></form>{% endif %}
+{% if c.estado == 'votacion' and u.es_lider %}
+<div class="overlay" id="cerrar-voto"><form class="modal" method="post" action="/circulo/{{ c.id }}/cerrar-votacion" role="dialog" aria-modal="true" aria-labelledby="t-cv" style="max-width:480px">
+  <div class="mh"><h2 id="t-cv">¿Cerrar la votación?</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0"><p style="margin:0">Han votado {{ votaron|length }} persona(s). Al cerrar se muestran los resultados y ya nadie puede votar. Si fue un error, solo el administrador puede reabrirla.</p></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Sí, cerrar votación</button></div></form></div>{% endif %}
 {% if u.rol == 'admin' and c.estado in ('preparacion', 'votacion') %}
 <div class="overlay" id="puntos-voto"><form class="modal" method="post" action="/circulo/{{ c.id }}/puntos" role="dialog" aria-modal="true" aria-labelledby="t-pv" style="max-width:520px">
   <div class="mh"><h2 id="t-pv">Puntos de la votación</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>

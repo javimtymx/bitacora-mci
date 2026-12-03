@@ -246,6 +246,22 @@ def cerrar_votacion(cid: int, request: Request, db: Session = Depends(get_db), u
     return ir(f"/circulo/{cid}#decisiones")
 
 
+@router.post("/{cid}/reabrir-votacion")
+def reabrir_votacion(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """Si la votación se cerró por error: el administrador la reabre. Los votos que ya había se conservan."""
+    if u.rol != "admin":
+        raise HTTPException(403, "Solo el administrador puede reabrir la votación.")
+    c = _circulo(db, cid)
+    if c.estado != "decisiones":
+        flash(request, "Solo se puede reabrir mientras no se hayan guardado las decisiones.", "error")
+        return ir(f"/circulo/{cid}")
+    c.estado = "votacion"
+    auditar(db, "reabrir_votacion", "circulo", c.id, u.id, votantes=len(innovacion.votantes(c)))
+    db.commit()
+    flash(request, "Se reabrió la votación; los votos que ya había se conservan.")
+    return ir(f"/circulo/{cid}")
+
+
 @router.post("/{cid}/decisiones")
 async def decisiones(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
     c = _circulo(db, cid)
