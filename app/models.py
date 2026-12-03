@@ -755,7 +755,7 @@ class CirculoInnovacion(Base):
     mes: Mapped[str] = mapped_column(String(7))
     nombre: Mapped[str] = mapped_column(String(200))
     estado: Mapped[str] = mapped_column(String(20), default="preparacion")  # preparacion | votacion | decisiones | cerrado
-    puntos_por_persona: Mapped[int] = mapped_column(Integer, default=5)
+    puntos_por_persona: Mapped[int] = mapped_column(Integer, default=10)
     max_por_iniciativa: Mapped[int] = mapped_column(Integer, default=3)
     analisis: Mapped[dict] = mapped_column(JSON, default=dict)
     creado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))

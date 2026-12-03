@@ -175,7 +175,7 @@ def test_circulo_consolidar_votar_decidir(admin, manuel, db, fake):
               origen="queja", estado="validada")
     db.add(i1)
     db.commit()
-    admin.post("/circulo", data={"mes": "2026-11"})
+    admin.post("/circulo", data={"mes": "2026-11", "puntos": 5, "maximo": 3})
     c = db.scalar(select(CirculoInnovacion))
     fake.respuestas = [{"lectura": "Atacan la renovación", "iniciativas": [
         {"titulo": "Contingencia SAFE ante caídas de VUCEM", "descripcion": "d", "impacto": 5, "esfuerzo": 2, "mci": "ret-corp",
@@ -482,3 +482,23 @@ def test_circulo_lote_con_respuesta_incompleta_se_parte_en_dos(admin, db, fake, 
     db.expire_all()
     c = db.get(CirculoInnovacion, c.id)
     assert c.analisis["proceso"]["estado"] == "listo" and len(c.iniciativas) == 8 and c.analisis["proceso"]["lotes_total"] == 2
+
+
+def test_admin_cambia_los_puntos_de_la_votacion_del_circulo(admin, manuel, db):
+    from app.models import Iniciativa, Voto
+    admin.post("/circulo", data={"mes": "2026-12"})
+    c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()))
+    assert c.puntos_por_persona == 10  # por omisión 10
+    assert manuel.post(f"/circulo/{c.id}/puntos", data={"puntos": 20, "maximo": 3}).status_code == 403  # solo admin
+    ini = Iniciativa(circulo_id=c.id, orden=1, titulo="X", descripcion="d", fuentes={"ideas": [1]})
+    db.add(ini)
+    c.estado = "votacion"
+    db.commit()
+    manuel.post(f"/circulo/{c.id}/votar", data={"iniciativa_id": ini.id, "puntos": 3})
+    admin.post(f"/circulo/{c.id}/puntos", data={"puntos": 2, "maximo": 2})  # no puede quedar abajo de lo ya usado
+    db.expire_all()
+    assert db.get(CirculoInnovacion, c.id).puntos_por_persona == 10
+    admin.post(f"/circulo/{c.id}/puntos", data={"puntos": 12, "maximo": 4})
+    db.expire_all()
+    c = db.get(CirculoInnovacion, c.id)
+    assert (c.puntos_por_persona, c.max_por_iniciativa) == (12, 4) and "Cambiar puntos" in admin.get(f"/circulo/{c.id}").text

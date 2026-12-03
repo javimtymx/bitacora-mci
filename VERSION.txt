@@ -1,2 +1,2 @@
-1ea1eb0 Círculo: modal con la descripción de cada cluster y tabla del ranking con filtros y orden por columna
-2026-12-03 12:04:36 -0600
+f202f84 Círculo: el administrador fija los puntos de la votación por círculo; 10 puntos por omisión
+2026-12-03 13:02:50 -0600

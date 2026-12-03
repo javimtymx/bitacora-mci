@@ -31,14 +31,14 @@ def lista(request: Request, db: Session = Depends(get_db), u: Usuario = Depends(
 
 
 @router.post("")
-def crear(request: Request, mes: str = Form(...), puntos: int = Form(5), maximo: int = Form(3),
+def crear(request: Request, mes: str = Form(...), puntos: int = Form(10), maximo: int = Form(3),
           db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
     try:
         y, m = map(int, mes.split("-"))
     except ValueError:
         raise HTTPException(400, "Mes con formato AAAA-MM.")
     c = CirculoInnovacion(mes=mes, nombre=f"Círculo de Innovación · {MESES[m - 1]} {y}",
-                          puntos_por_persona=max(1, min(puntos, 20)), max_por_iniciativa=max(1, min(maximo, 10)),
+                          puntos_por_persona=max(1, min(puntos, 50)), max_por_iniciativa=max(1, min(maximo, 10)),
                           creado_por=u.id)
     db.add(c)
     db.flush()
@@ -96,6 +96,37 @@ def consolidar(cid: int, request: Request, fondo: BackgroundTasks, db: Session =
     fondo.add_task(innovacion.consolidar_en_fondo, c.id, u.id)
     flash(request, ("GuardIA continúa la consolidación desde el último paso guardado." if reanudar else
                     "GuardIA está consolidando las iniciativas por lotes. Puedes salir; la página muestra el avance y se actualiza sola."))
+    return ir(f"/circulo/{cid}")
+
+
+@router.post("/{cid}/puntos")
+def puntos_votacion(cid: int, request: Request, puntos: int = Form(...), maximo: int = Form(...),
+                    db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """El administrador fija cuántos puntos tiene cada persona en ESTE círculo (y el máximo por iniciativa)."""
+    from ..models import Voto
+    if u.rol != "admin":
+        raise HTTPException(403, "Solo el administrador puede cambiar los puntos de la votación.")
+    c = _circulo(db, cid)
+    if c.estado not in ("preparacion", "votacion"):
+        flash(request, "La votación ya se cerró; los puntos ya no se pueden cambiar.", "error")
+        return ir(f"/circulo/{cid}")
+    puntos, maximo = max(1, min(puntos, 50)), max(1, min(maximo, 10))
+    maximo = min(maximo, puntos)
+    # no se le quitan puntos a quien ya votó: el nuevo total no puede quedar abajo de lo que alguien ya usó
+    usados: dict[int, int] = {}
+    for v in db.scalars(select(Voto).join(Iniciativa).where(Iniciativa.circulo_id == c.id)):
+        usados[v.usuario_id] = usados.get(v.usuario_id, 0) + v.puntos
+        if v.puntos > maximo:
+            flash(request, f"Alguien ya puso {v.puntos} puntos a una iniciativa; el máximo no puede ser menor.", "error")
+            return ir(f"/circulo/{cid}")
+    if usados and max(usados.values()) > puntos:
+        flash(request, f"Alguien ya usó {max(usados.values())} puntos; el total no puede ser menor.", "error")
+        return ir(f"/circulo/{cid}")
+    antes = (c.puntos_por_persona, c.max_por_iniciativa)
+    c.puntos_por_persona, c.max_por_iniciativa = puntos, maximo
+    auditar(db, "puntos", "circulo", c.id, u.id, antes=list(antes), despues=[puntos, maximo])
+    db.commit()
+    flash(request, f"Votación: {puntos} puntos por persona, máximo {maximo} por iniciativa.")
     return ir(f"/circulo/{cid}")
 
 

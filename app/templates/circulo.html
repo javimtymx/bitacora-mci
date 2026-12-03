@@ -5,7 +5,8 @@
 {% set colores = {'Ganancia rápida':'#2E8B3D','Proyecto':'#6A4BC4','Relleno':'#8A949E','Reconsiderar':'#C26A00'} %}
 {% set an = c.analisis or {} %}
 <div class="top"><div class="col" style="gap:4px"><span class="muted small"><a href="/circulo">Círculo de Innovación</a></span><h1>{{ c.nombre }}</h1>
-  <span class="muted small">{{ c.puntos_por_persona }} puntos por persona · máximo {{ c.max_por_iniciativa }} por iniciativa · resultados ocultos hasta cerrar la votación</span></div>
+  <span class="muted small">{{ c.puntos_por_persona }} puntos por persona · máximo {{ c.max_por_iniciativa }} por iniciativa · resultados ocultos hasta cerrar la votación
+    {% if u.rol == 'admin' and c.estado in ('preparacion', 'votacion') %} · <button type="button" class="lnk" data-open="puntos-voto" style="background:none;border:0;padding:0;cursor:pointer">Cambiar puntos</button>{% endif %}</span></div>
   <button class="btn soft" onclick="window.print()">{{ icon('print') }}Acta / PDF</button></div>
 {% set fases = [('preparacion','Fuentes y consolidación IA'),('votacion','Votación'),('decisiones','Decisiones'),('cerrado','Cerrado')] %}
 {% set idx = {'preparacion':0,'votacion':1,'decisiones':2,'cerrado':3}[c.estado] %}
@@ -121,6 +122,14 @@
 {% endif %}
 {% endblock %}
 {% block modals %}
+{% if u.rol == 'admin' and c.estado in ('preparacion', 'votacion') %}
+<div class="overlay" id="puntos-voto"><form class="modal" method="post" action="/circulo/{{ c.id }}/puntos" role="dialog" aria-modal="true" aria-labelledby="t-pv" style="max-width:520px">
+  <div class="mh"><h2 id="t-pv">Puntos de la votación</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <div class="grid2"><div class="field"><label for="pv-p">Puntos por persona</label><input class="input" id="pv-p" type="number" name="puntos" min="1" max="50" value="{{ c.puntos_por_persona }}" required></div>
+      <div class="field"><label for="pv-m">Máximo por iniciativa</label><input class="input" id="pv-m" type="number" name="maximo" min="1" max="10" value="{{ c.max_por_iniciativa }}" required></div></div>
+    <p class="small muted" style="margin:0">Solo para este círculo. Regla práctica: puntos ≈ un tercio de las iniciativas que de verdad compiten (para 30 finalistas, 10 puntos), con máximo 2 o 3 por iniciativa para que nadie decida solo. Si ya hay votos, no se puede bajar de lo que alguien ya usó.</p></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn yellow">{{ icon('ok') }}Guardar</button></div></form></div>{% endif %}
 {% set colores = {'Ganancia rápida':'#2E8B3D','Proyecto':'#6A4BC4','Relleno':'#8A949E','Reconsiderar':'#C26A00'} %}
 {% for x in ranking %}{% set ini = x.ini %}{% set col = colores.get(ini.cuadrante,'#8A949E') %}{% set pv = props.get(ini.id) %}
 <div class="overlay" id="ver-ini-{{ ini.id }}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="t-ini-{{ ini.id }}" style="max-width:760px">

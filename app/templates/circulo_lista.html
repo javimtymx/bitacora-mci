@@ -3,7 +3,7 @@
 {% block content %}
 <div class="top"><div class="col" style="gap:4px"><h1>Círculo de Innovación</h1><span class="muted">Sesión mensual: la IA consolida ideas, voz del cliente y objeciones en iniciativas; el círculo vota con puntos y decide.</span></div>
   {% if u.es_lider %}<form method="post" action="/circulo" class="row"><input class="input" type="month" name="mes" value="{{ mes_def }}" style="width:170px" aria-label="Mes">
-    <input class="input" type="number" name="puntos" value="5" min="1" max="20" style="width:90px" aria-label="Puntos por persona" title="Puntos por persona">
+    <input class="input" type="number" name="puntos" value="10" min="1" max="50" style="width:90px" aria-label="Puntos por persona" title="Puntos por persona">
     <input class="input" type="number" name="maximo" value="3" min="1" max="10" style="width:90px" aria-label="Máximo por iniciativa" title="Máximo por iniciativa">
     <button class="btn yellow">{{ icon('plus') }}Preparar sesión</button></form>{% endif %}</div>
 <div class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 16px">
