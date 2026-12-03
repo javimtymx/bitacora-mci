@@ -399,6 +399,8 @@ def test_circulo_sin_limite_de_clusters_y_ranking_por_evidencia(admin, manuel, d
     t = admin.get(f"/circulo/{c.id}").text
     assert "Ranking de clusters" in t and "Top 1" in t and "Mapa de iniciativas" in t  # el mapa impacto/esfuerzo sigue
     assert "usan 14 de 14 fuentes disponibles" in t
+    assert f'data-open="ver-ini-{top.id}"' in t and f'id="ver-ini-{top.id}"' in t  # clic en el cluster: modal con la descripción
+    assert "data-rk-filtros" in t and 'data-ord="clientes"' in t  # tabla con filtros y orden por columna
 
 
 def test_circulo_consolidacion_progresiva_por_lotes_reintentos_y_reanudar(admin, db, fake, monkeypatch):

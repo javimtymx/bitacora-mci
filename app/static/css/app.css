@@ -964,3 +964,7 @@ body.pc-abierto{overflow:hidden}
 .rk tr.rk-top td{background:#FFFBEA}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
 .seg a{padding:6px 12px;text-decoration:none;color:var(--ink2);font-weight:600}.seg a.on{background:var(--ink);color:#fff}
+.rk-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rk-filtros select.input{width:auto;min-height:36px;font-size:13.5px;padding-right:28px}
+.rk th[data-ord]{cursor:pointer;user-select:none;white-space:nowrap}.rk th[data-ord]:hover{color:var(--teal)}
+.rk th[aria-sort="ascending"]::after{content:" ▲";font-size:10px}.rk th[aria-sort="descending"]::after{content:" ▼";font-size:10px}

@@ -48,23 +48,39 @@
 {% if ranking %}
 <section class="card pad" id="ranking">
   <div class="row between"><div class="col" style="gap:2px"><h2>Ranking de clusters</h2>
-    <span class="small muted">Los más populares: más fuentes, de más tipos distintos (ideas, voz del cliente, objeciones, benchmark) y de más clientes, competidores y personas{{ ' · y los votos del círculo' if visibles }}.</span></div>
-    <div class="seg small">{% for k, t in [('evidencia', 'Por evidencia'), ('votos', 'Por votos')] %}{% if k == 'evidencia' or visibles %}<a href="?rank={{ k }}#ranking" class="{{ 'on' if orden_rank == k }}">{{ t }}</a>{% endif %}{% endfor %}</div></div>
+    <span class="small muted">Los más populares: más fuentes, de más tipos distintos (ideas, voz del cliente, objeciones, benchmark) y de más clientes, competidores y personas{{ ' · y los votos del círculo' if visibles }}.</span></div></div>
   {% if an.usadas and an.disponibles %}{% set tu = an.usadas.values()|sum %}{% set td = an.disponibles.values()|sum %}
   <div class="small" style="padding:8px 12px;background:var(--mint);border-radius:10px">{{ ranking|length }} clusters · usan {{ tu }} de {{ td }} fuentes disponibles
     (ideas {{ an.usadas.ideas }}/{{ an.disponibles.ideas }} · voz del cliente {{ an.usadas.hallazgos }}/{{ an.disponibles.hallazgos }} · objeciones {{ an.usadas.objeciones }}/{{ an.disponibles.objeciones }} · benchmark {{ an.usadas.benchmark }}/{{ an.disponibles.benchmark }}){% if an.enviadas and (an.enviadas.values()|sum) < td %} · por tamaño se mandaron a GuardIA las {{ an.enviadas.values()|sum }} más recientes y de clientes en riesgo{% endif %}.</div>{% endif %}
-  {% set filas = ranking|sort(attribute='votos', reverse=true) if (orden_rank == 'votos' and visibles) else ranking %}
-  <div class="tbl"><table class="rk"><thead><tr><th class="num">#</th><th>Cluster</th><th>Fuentes</th><th class="num" title="Tipos de fuente distintos (de 4)">Tipos</th><th class="num">Clientes</th><th class="num" title="Competidores del benchmark">Compet.</th><th class="num" title="Personas del equipo con ideas">Personas</th><th style="min-width:150px">Evidencia</th>{% if visibles %}<th class="num">Votos</th>{% endif %}</tr></thead><tbody>
-  {% for x in filas %}{% set ini = x.ini %}{% set col = colores.get(ini.cuadrante,'#8A949E') %}<tr class="{{ 'rk-top' if x.pos <= 5 }}">
+  {% set filas = ranking %}{% set mcis_rk = ranking|map(attribute='ini')|selectattr('mci')|map(attribute='mci')|unique(attribute='id')|list %}
+  <div class="rk-filtros" data-rk-filtros>
+    <label class="idea-buscar">{{ icon('search', 15) }}<input class="input" data-rk="q" placeholder="Buscar cluster" aria-label="Buscar cluster"></label>
+    <select class="input" data-rk="cuadrante" aria-label="Cuadrante"><option value="">Todos los cuadrantes</option>{% for k in ['Ganancia rápida','Proyecto','Relleno','Reconsiderar'] %}<option>{{ k }}</option>{% endfor %}</select>
+    <select class="input" data-rk="mci" aria-label="MCI"><option value="">Todas las MCI</option>{% for m in mcis_rk|sort(attribute='nombre') %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
+    <select class="input" data-rk="fuente" aria-label="Tipo de fuente"><option value="">Cualquier fuente</option><option value="hallazgos">Con voz del cliente</option><option value="ideas">Con ideas del equipo</option><option value="objeciones">Con objeciones</option><option value="benchmark">Con benchmark</option></select>
+    <select class="input" data-rk="tipos" aria-label="Tipos de fuente"><option value="0">Cualquier número de tipos</option><option value="2">2 tipos o más</option><option value="3">3 tipos o más</option><option value="4">Los 4 tipos</option></select>
+    <select class="input" data-rk="clientes" aria-label="Clientes"><option value="0">Cualquier número de clientes</option><option value="2">2 clientes o más</option><option value="3">3 clientes o más</option><option value="5">5 clientes o más</option></select>
+    <button type="button" class="btn sm ghost" data-rk-limpiar>Limpiar</button>
+    <span class="small muted" style="margin-left:auto" data-rk-cuenta>{{ ranking|length }} clusters</span>
+  </div>
+  <div class="tbl"><table class="rk" data-rk-tabla><thead><tr><th class="num" data-ord="pos" aria-sort="ascending">#</th><th data-ord="titulo">Cluster</th><th data-ord="fuentes">Fuentes</th><th class="num" data-ord="tipos" title="Tipos de fuente distintos (de 4)">Tipos</th><th class="num" data-ord="clientes">Clientes</th><th class="num" data-ord="competidores" title="Competidores del benchmark">Compet.</th><th class="num" data-ord="autores" title="Personas del equipo con ideas">Personas</th><th data-ord="impacto" class="num" title="Impacto / esfuerzo">I/E</th><th style="min-width:150px" data-ord="score">Evidencia</th>{% if visibles %}<th class="num" data-ord="votos">Votos</th>{% endif %}</tr></thead><tbody>
+  {% for x in filas %}{% set ini = x.ini %}{% set col = colores.get(ini.cuadrante,'#8A949E') %}<tr class="{{ 'rk-top' if x.pos <= 5 }}"
+    data-pos="{{ x.pos }}" data-titulo="{{ ini.titulo|lower }}" data-texto="{{ (ini.titulo ~ ' ' ~ ini.descripcion)|lower }}" data-cuadrante="{{ ini.cuadrante }}" data-mci="{{ ini.mci_id or '' }}"
+    data-ideas="{{ x.ideas }}" data-hallazgos="{{ x.hallazgos }}" data-objeciones="{{ x.objeciones }}" data-benchmark="{{ x.benchmark }}" data-fuentes="{{ x.total }}"
+    data-tipos="{{ x.tipos }}" data-clientes="{{ x.clientes }}" data-competidores="{{ x.competidores }}" data-autores="{{ x.autores }}" data-score="{{ x.score }}" data-votos="{{ x.votos }}"
+    data-impacto="{{ ini.impacto * 10 - ini.esfuerzo }}">
     <td class="num"><b>{{ ini.orden }}</b></td>
-    <td><a class="lnk" href="#ini-{{ ini.id }}" style="font-weight:700">{{ ini.titulo }}</a>{% if x.pos <= 5 %} <span class="tag o">Top {{ x.pos }}</span>{% endif %}
+    <td><a class="lnk" href="#ini-{{ ini.id }}" data-open="ver-ini-{{ ini.id }}" style="font-weight:700" title="Ver la descripción">{{ ini.titulo }}</a>{% if x.pos <= 5 %} <span class="tag o">Top {{ x.pos }}</span>{% endif %}
       <div class="small muted"><span style="color:{{ col }};font-weight:700">{{ ini.cuadrante }}</span> · impacto {{ ini.impacto }} · esfuerzo {{ ini.esfuerzo }}{% if ini.mci %} · {{ ini.mci.nombre }}{% endif %}</div></td>
     <td class="small" style="white-space:nowrap">{% if x.ideas %}<span class="pill">{{ icon('idea', 13) }}{{ x.ideas }}</span>{% endif %}{% if x.hallazgos %}<span class="pill">{{ icon('users', 13) }}{{ x.hallazgos }}</span>{% endif %}{% if x.objeciones %}<span class="pill">{{ icon('target', 13) }}{{ x.objeciones }}</span>{% endif %}{% if x.benchmark %}<span class="pill">{{ icon('briefcase', 13) }}{{ x.benchmark }}</span>{% endif %}</td>
     <td class="num"><b>{{ x.tipos }}</b>/4</td><td class="num">{{ x.clientes or '—' }}</td><td class="num">{{ x.competidores or '—' }}</td><td class="num">{{ x.autores or '—' }}</td>
+    <td class="num small" style="white-space:nowrap">{{ ini.impacto }}/{{ ini.esfuerzo }}</td>
     <td><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="meter" style="flex:1"><span style="width:{{ x.pct }}%;background:{{ col }}"></span></div><span class="small muted" style="width:28px;text-align:right">{{ x.total }}</span></div></td>
     {% if visibles %}<td class="num"><b>{{ x.votos }}</b></td>{% endif %}</tr>{% endfor %}
+  <tr data-rk-vacio hidden><td colspan="10" class="muted">Ningún cluster con estos filtros.</td></tr>
   </tbody></table></div>
-  <span class="small muted">Iconos: {{ icon('idea', 13) }} ideas del equipo · {{ icon('users', 13) }} voz del cliente · {{ icon('target', 13) }} objeciones · {{ icon('briefcase', 13) }} benchmark. El número del cluster es su lugar por evidencia y es el mismo del mapa de impacto/esfuerzo.</span>
+  <span class="small muted">Iconos: {{ icon('idea', 13) }} ideas del equipo · {{ icon('users', 13) }} voz del cliente · {{ icon('target', 13) }} objeciones · {{ icon('briefcase', 13) }} benchmark. El número del cluster es su lugar por evidencia y es el mismo del mapa de impacto/esfuerzo. Clic en un encabezado para ordenar; clic en un cluster para ver su descripción.</span>
+  <script src="/static/js/circulo.js?v=1" defer></script>
 </section>{% endif %}
 <section class="col" style="gap:12px"><div class="row between"><h2>Iniciativas consolidadas por la IA</h2>
   <div class="row" style="gap:10px"><span class="small muted">Cada una junta ideas, voz del cliente y objeciones que hablan del mismo problema</span>
@@ -103,4 +119,34 @@
 {% if an.sueltas %}<section class="card pad"><h2>Ideas que no se consolidaron</h2><span class="small muted" style="margin-top:-8px">Quedan en el banco para el siguiente círculo</span>
   {% for s in an.sueltas %}{% set i = ideas.get(s.idea_id) %}{% if i %}<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="small" style="font-weight:600">{{ i.titulo }}</span><span class="small muted">{{ s.motivo }}</span></div>{% endif %}{% endfor %}</section>{% endif %}
 {% endif %}
+{% endblock %}
+{% block modals %}
+{% set colores = {'Ganancia rápida':'#2E8B3D','Proyecto':'#6A4BC4','Relleno':'#8A949E','Reconsiderar':'#C26A00'} %}
+{% for x in ranking %}{% set ini = x.ini %}{% set col = colores.get(ini.cuadrante,'#8A949E') %}{% set pv = props.get(ini.id) %}
+<div class="overlay" id="ver-ini-{{ ini.id }}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="t-ini-{{ ini.id }}" style="max-width:760px">
+  <div class="mh"><div class="row" style="gap:10px;flex-wrap:nowrap;align-items:flex-start">
+      <span style="width:32px;height:32px;border-radius:50%;background:{{ col }};color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none">{{ ini.orden }}</span>
+      <div class="col" style="gap:4px"><h2 id="t-ini-{{ ini.id }}" style="margin:0">{{ ini.titulo }}</h2>
+        <div class="row small" style="gap:6px"><span class="tag" style="border-color:{{ col }};color:{{ col }};background:#fff">{{ ini.cuadrante }}</span>{% if x.pos <= 5 %}<span class="tag o">Top {{ x.pos }}</span>{% endif %}
+          <span class="muted">Impacto {{ ini.impacto }}/5 · esfuerzo {{ ini.esfuerzo }}/5{% if ini.mci %} · mueve: {{ ini.mci.nombre }}{% endif %}</span></div></div></div>
+    <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0;gap:14px">
+    <div class="cmp-detalle" style="gap:6px"><h3>Qué se haría</h3><p>{{ ini.descripcion or 'Sin descripción.' }}</p></div>
+    {% if ini.cita %}<div class="quote">«{{ ini.cita }}»</div>{% endif %}
+    <div class="col" style="gap:8px"><b class="small" style="text-transform:uppercase;letter-spacing:.04em;color:var(--ink3)">Evidencia</b>
+      <div class="row small" style="gap:8px">
+        <span class="pill">{{ icon('idea', 14) }}{{ x.ideas }} ideas</span><span class="pill">{{ icon('users', 14) }}{{ x.hallazgos }} voz del cliente</span>
+        <span class="pill">{{ icon('target', 14) }}{{ x.objeciones }} objeciones</span><span class="pill">{{ icon('briefcase', 14) }}{{ x.benchmark }} benchmark</span></div>
+      <span class="small muted">{{ x.tipos }} de 4 tipos de fuente · {{ x.clientes }} cliente(s) · {{ x.competidores }} competidor(es) · {{ x.autores }} persona(s) del equipo{% if visibles %} · <b>{{ x.votos }} punto(s) en la votación</b>{% endif %}</span></div>
+    {% if c.estado == 'votacion' %}{% set mine = mios.get(ini.id, 0) %}
+    <form method="post" action="/circulo/{{ c.id }}/votar" class="vote"><input type="hidden" name="iniciativa_id" value="{{ ini.id }}"><span class="small" style="font-weight:700">Tus puntos</span>
+      {% for k in range(0, c.max_por_iniciativa + 1) %}<button name="puntos" value="{{ k }}" class="{{ 'mine' if k <= mine and k > 0 else '' }}" aria-label="Poner {{ k }} punto(s)" title="{{ k }}">{{ k }}</button>{% endfor %}
+      <span class="small muted">usaste {{ usados }} de {{ c.puntos_por_persona }}</span></form>{% endif %}
+  </div>
+  <div class="mf" style="justify-content:space-between">
+    <div class="row" style="gap:14px"><a class="lnk" href="/circulo/{{ c.id }}/fuentes/{{ ini.id }}" data-pantalla="Fuentes · {{ ini.titulo }}">{{ icon('eye', 15) }}Ver las fuentes</a>
+      <a class="lnk" href="/circulo/{{ c.id }}/iniciativas/{{ ini.id }}/propuesta" data-pantalla="Propuesta de valor · {{ ini.titulo }}">{{ icon('ia', 15) }}Propuesta de valor{% if pv %} ({{ {'listo':'lista','error':'error'}.get(pv.estado, 'en proceso') }}){% endif %}</a></div>
+    <button class="btn ghost" type="button" data-close>Cerrar</button></div>
+</div></div>{% endfor %}
+
 {% endblock %}

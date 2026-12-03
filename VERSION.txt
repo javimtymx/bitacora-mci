@@ -1,2 +1,2 @@
-03b0804 Círculo: consolidación progresiva por lotes con avance guardado, reintentos, lotes que se parten si la respuesta sale incompleta y reanudación automática
-2026-12-03 11:49:50 -0600
+1ea1eb0 Círculo: modal con la descripción de cada cluster y tabla del ranking con filtros y orden por columna
+2026-12-03 12:04:36 -0600
