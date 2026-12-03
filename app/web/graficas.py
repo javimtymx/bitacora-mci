@@ -149,18 +149,24 @@ def mapa_iniciativas(inis) -> Markup:
     s.append(f'<text x="{(x0+x1)/2}" y="{H-6}" text-anchor="middle" font-size="12" font-weight="700" fill="#3F4A54">Esfuerzo →</text>'
              f'<text x="18" y="{(y0+y1)/2}" text-anchor="middle" font-size="12" font-weight="700" fill="#3F4A54" '
              f'transform="rotate(-90 18 {(y0+y1)/2})">Impacto →</text>')
+    import math
+    inis = sorted(inis, key=lambda i: i.orden)  # el #1 (más evidencia) queda al centro de su casilla
+    muchos = len(inis) > 15
     vistos: dict[tuple[int, int], int] = {}
     for ini in inis:
         k = (ini.esfuerzo, ini.impacto)
         j = vistos.get(k, 0)
         vistos[k] = j + 1
-        dx, dy = ((0, 0), (16, -12), (-16, 12), (16, 12), (-16, -12))[j % 5]
-        ev = sum(len(ini.fuentes.get(x, [])) for x in ("ideas", "hallazgos", "objeciones"))
-        r = min(10 + ev * 0.9, 34)
+        # varios en la misma casilla: en espiral (ángulo áureo) para que no se encimen
+        a, d = j * 2.39996, 19 * math.sqrt(j)
+        dx, dy = d * math.cos(a), d * math.sin(a)
+        ev = sum(len(ini.fuentes.get(x, [])) for x in ("ideas", "hallazgos", "objeciones", "benchmark"))
+        r = min(9 + ev * 0.8, 22 if muchos else 34)
         c = col.get(ini.cuadrante, "#8A949E")
-        cx, cy = X(ini.esfuerzo) + dx, Y(ini.impacto) + dy
+        cx = min(max(X(ini.esfuerzo) + dx, x0 + r), x1 - r)
+        cy = min(max(Y(ini.impacto) + dy, y0 + r), y1 - r)
         s.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{c}" fill-opacity=".18" stroke="{c}" stroke-width="2">'
                  f'<title>{escape(ini.titulo)}</title></circle>'
-                 f'<text x="{cx:.1f}" y="{cy+5:.1f}" text-anchor="middle" font-size="14" font-weight="800" fill="#15191E">{ini.orden}</text>')
+                 f'<text x="{cx:.1f}" y="{cy+5:.1f}" text-anchor="middle" font-size="{12 if muchos else 14}" font-weight="800" fill="#15191E">{ini.orden}</text>')
     s.append("</svg>")
     return Markup("".join(s))

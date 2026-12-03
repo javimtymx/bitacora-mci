@@ -1,2 +1,2 @@
-b7b2c74 Ideas: filtros, indicadores por mes de registro (hora local) con Reconsiderar y sin calificar, implementadas por fecha real, columna Registro
-2026-12-02 18:52:16 -0600
+f0719ce Círculo: clusters sin límite de 8, más fuentes con contexto, ranking por evidencia y votos; mapa impacto/esfuerzo con muchos clusters
+2026-12-03 11:26:39 -0600

@@ -958,3 +958,9 @@ body.pc-abierto{overflow:hidden}
 .idea-filtros select.input{width:auto;min-height:38px;padding-right:30px;font-size:14px}
 .idea-buscar{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:10px;padding:0 10px;background:#fff;flex:1 1 240px;max-width:360px}
 .idea-buscar .input{border:0;min-height:36px;padding:0;box-shadow:none}
+
+/* Círculo: ranking de clusters */
+.rk td{vertical-align:middle}.rk .pill{margin-right:4px}
+.rk tr.rk-top td{background:#FFFBEA}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+.seg a{padding:6px 12px;text-decoration:none;color:var(--ink2);font-weight:600}.seg a.on{background:var(--ink);color:#fff}

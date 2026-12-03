@@ -366,3 +366,36 @@ def test_borrar_sesion_solo_admin_o_quien_la_cargo(mario, manuel, admin, db, fak
     assert db.scalar(select(Auditoria).where(Auditoria.accion == "borrar", Auditoria.entidad == "sesion_cliente"))
     assert manuel.get(f"/sesiones/{s.id}").status_code == 404 and "Sesión borrada" in admin.get(f"/sesiones/{s.id}").text
     assert manuel.post(f"/sesiones/{s.id}/analizar").status_code == 404
+
+
+def test_circulo_sin_limite_de_clusters_y_ranking_por_evidencia(admin, manuel, db, fake):
+    autor, otro = _manuel(db), db.scalar(select(Usuario).where(Usuario.email == "mpineda@onecore.mx"))
+    m = _mci(db, "ret-corp")
+    ideas = []
+    for k in range(14):
+        i = Idea(autor_id=(otro if k % 2 else autor).id, area_id=m.area_id, titulo=f"Idea {k}", problema=f"Problema {k}",
+                 origen="queja", estado="validada")
+        db.add(i)
+        ideas.append(i)
+    db.commit()
+    admin.post("/circulo", data={"mes": "2026-12"})
+    c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()))
+    clusters = [{"titulo": f"Cluster {k}", "descripcion": "d", "impacto": 3 + k % 3, "esfuerzo": 2 + k % 3, "mci": "ret-corp",
+                 "fuentes": {"ideas": [f"I{ideas[k].id}"]}} for k in range(11)]
+    # el último que manda GuardIA es el más respaldado: 3 ideas de 2 personas
+    clusters.append({"titulo": "Cluster popular", "descripcion": "d", "impacto": 5, "esfuerzo": 2, "mci": "ret-corp",
+                     "fuentes": {"ideas": [f"I{ideas[11].id}", f"I{ideas[12].id}", f"I{ideas[13].id}"]}})
+    fake.respuestas = [{"lectura": "l", "iniciativas": clusters, "sueltas": []}]
+    admin.post(f"/circulo/{c.id}/consolidar")
+    assert "Máximo 8" not in fake.prompts[-1] and "NO hay límite de clusters" in fake.prompts[-1]
+    db.expire_all()
+    c = db.get(CirculoInnovacion, c.id)
+    assert len(c.iniciativas) == 12  # ya no se corta en 8
+    top = next(i for i in c.iniciativas if i.titulo == "Cluster popular")
+    assert top.orden == 1  # el número del cluster es su lugar por evidencia
+    from app.services import innovacion
+    r = innovacion.ranking(db, c)
+    assert r[0]["ini"].id == top.id and r[0]["ideas"] == 3 and r[0]["autores"] == 2
+    t = admin.get(f"/circulo/{c.id}").text
+    assert "Ranking de clusters" in t and "Top 1" in t and "Mapa de iniciativas" in t  # el mapa impacto/esfuerzo sigue
+    assert "usan 14 de 14 fuentes disponibles" in t

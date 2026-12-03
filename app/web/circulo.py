@@ -66,7 +66,8 @@ def ver(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = 
     return render(request, "circulo.html", u, "circulo", c=c, mios=mios, usados=sum(mios.values()), props=props,
                   consolidando=innovacion.consolidando(c),
                   votaron=votaron, nombres=nombres, ideas=ideas, mapa=graficas.mapa_iniciativas(c.iniciativas),
-                  conteo=innovacion.conteo(c), visibles=resultados_visibles,
+                  conteo=innovacion.conteo(c), visibles=resultados_visibles, ranking=innovacion.ranking(db, c),
+                  orden_rank=request.query_params.get("rank", "evidencia"),
                   total_puntos=sum(p for _, p in innovacion.conteo(c)),
                   responsables=[x for x in nombres.values() if x.activo])
 

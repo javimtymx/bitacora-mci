@@ -37,9 +37,15 @@ def fuentes(db: Session) -> dict:
         usadas |= set(ini.fuentes.get("ideas", []))
     ideas = [i for i in db.scalars(select(Idea).where(Idea.estado.in_(("validada", "propuesta", "en_curso"))))
              if i.id not in usadas and i.fortaleza != "debil"]
-    hall = list(db.scalars(select(Hallazgo).join(SesionCliente).where(SesionCliente.fecha >= desde,
-                                                                       Hallazgo.sentimiento != "positivo")))
-    objs = list(db.scalars(select(Objecion).join(SesionCliente).where(SesionCliente.fecha >= desde)))
+    # voz del cliente: todo lo que señala algo por resolver o una oportunidad (también ganancias esperadas con
+    # oportunidad); los elogios puros no. Primero lo de clientes en riesgo alto y lo más reciente, por si se corta.
+    hall = [h for h in db.scalars(select(Hallazgo).join(SesionCliente).where(SesionCliente.fecha >= desde,
+                                                                            SesionCliente.estado != "borrada"))
+            if h.sentimiento != "positivo" or (h.oportunidad and h.tipo != "elogio")]
+    hall.sort(key=lambda h: (h.sesion.riesgo_baja != "alto", h.severidad != "alta", -h.sesion.fecha.toordinal(), -h.id))
+    objs = sorted(db.scalars(select(Objecion).join(SesionCliente).where(SesionCliente.fecha >= desde,
+                                                                         SesionCliente.estado != "borrada")),
+                  key=lambda o: (-o.sesion.fecha.toordinal(), -o.id))
     # quejas y tareas de clientes (agenda mensual) que un líder confirmó; y conclusiones del benchmark de competidores
     # las quejas y tareas de clientes son SEGUIMIENTO (kanban de Operaciones), no innovación: no entran al Círculo.
     # De las sesiones de la agenda solo llega la propuesta de valor, como hallazgos de Voz del Cliente.
@@ -47,8 +53,47 @@ def fuentes(db: Session) -> dict:
     bench = list(db.scalars(select(InsightBenchmark).join(SesionCompetidor).where(
         SesionCompetidor.fecha >= desde, InsightBenchmark.tipo.in_(("oportunidad", "suyo", "crear", "incrementar")),
         InsightBenchmark.onecore != "si")))  # lo que OneCore ya hace (confirmado en el kardex) no es oportunidad
+    bench.sort(key=lambda b: (-b.sesion.fecha.toordinal(), -b.id))
+    ideas.sort(key=lambda i: (i.estado not in ("validada", "en_curso"), -i.id))
     return {"ideas": ideas, "hallazgos": hall, "objeciones": objs, "quejas": quejas, "benchmark": bench,
             "aprobadas": sum(1 for i in ideas if i.estado in ("validada", "en_curso"))}
+
+
+TOPES = {"ideas": 200, "hallazgos": 450, "objeciones": 200, "benchmark": 200}  # lo que se manda a GuardIA por corrida
+MAX_CLUSTERS = 60  # solo por seguridad del tamaño de la respuesta; no es una meta
+
+
+def popularidad(ini: Iniciativa, h: dict, o: dict, b: dict, ideas: dict) -> dict:
+    """Qué tan respaldado está un cluster: cuántas fuentes, de cuántos TIPOS distintos (ideas, voz del cliente,
+    objeciones, benchmark) y de cuántos clientes, competidores y personas del equipo. Sirve para ver los más populares."""
+    fu = ini.fuentes or {}
+    n = {k: len(fu.get(k) or []) for k in ("ideas", "hallazgos", "objeciones", "benchmark")}
+    clientes = {(x.sesion.cliente_rfc or x.sesion.cliente_nombre or f"s{x.sesion_id}") for x in
+                [h[i] for i in fu.get("hallazgos") or [] if i in h] + [o[i] for i in fu.get("objeciones") or [] if i in o]}
+    comps = {b[i].sesion.competidor_id for i in fu.get("benchmark") or [] if i in b}
+    autores = {ideas[i].autor_id for i in fu.get("ideas") or [] if i in ideas}
+    tipos = sum(1 for v in n.values() if v)
+    total = sum(n.values())
+    return {**n, "total": total, "tipos": tipos, "clientes": len(clientes), "competidores": len(comps),
+            "autores": len(autores), "score": tipos * 10 + len(clientes) * 4 + len(comps) * 3 + len(autores) * 2 + total}
+
+
+def ranking(db: Session, c: CirculoInnovacion) -> list[dict]:
+    """Clusters ordenados por evidencia; con sus votos para ver también los más votados."""
+    ids = {k: set() for k in ("ideas", "hallazgos", "objeciones", "benchmark")}
+    for ini in c.iniciativas:
+        for k in ids:
+            ids[k] |= set((ini.fuentes or {}).get(k) or [])
+    def cargar(modelo, s_):
+        return {x.id: x for x in db.scalars(select(modelo).where(modelo.id.in_(s_)))} if s_ else {}
+    h, o = cargar(Hallazgo, ids["hallazgos"]), cargar(Objecion, ids["objeciones"])
+    b, i = cargar(InsightBenchmark, ids["benchmark"]), cargar(Idea, ids["ideas"])
+    out = [{"ini": ini, "votos": sum(v.puntos for v in ini.votos), **popularidad(ini, h, o, b, i)} for ini in c.iniciativas]
+    out.sort(key=lambda x: (-x["score"], x["ini"].orden))
+    mx = max((x["score"] for x in out), default=0) or 1
+    for k, x in enumerate(out, 1):
+        x["pos"], x["pct"] = k, round(x["score"] / mx * 100)
+    return out
 
 
 CONSOLIDANDO_MAX = 15 * 60  # segundos: si no terminó en este tiempo, el proceso se cayó y se puede volver a lanzar
@@ -100,24 +145,35 @@ def consolidar_en_fondo(cid: int, uid: int) -> None:
 def consolidar(db: Session, c: CirculoInnovacion, usuario: Usuario) -> CirculoInnovacion:
     f = fuentes(db)
     mcis = list(db.scalars(select(Mci).where(Mci.activo.is_(True))))
-    li = "\n".join(f"- I{i.id} | {i.estado} | {i.titulo} | problema: {i.problema[:200]} | beneficio: {i.beneficio[:120]}"
-                   for i in f["ideas"][:80]) or "- (ninguna)"
-    lh = "\n".join(f"- H{h.id} | {h.cuadrante} | {h.tema} | «{h.cita[:160]}»" for h in f["hallazgos"][:150]) or "- (ninguno)"
-    lo = "\n".join(f"- O{o.id} | {o.tipo} | «{o.cita[:160]}»" for o in f["objeciones"][:80]) or "- (ninguna)"
+    disponibles = {k: len(f[k]) for k in TOPES}
+    f["ideas"], f["hallazgos"] = f["ideas"][:TOPES["ideas"]], f["hallazgos"][:TOPES["hallazgos"]]
+    f["objeciones"], f["benchmark"] = f["objeciones"][:TOPES["objeciones"]], f["benchmark"][:TOPES["benchmark"]]
+    li = "\n".join(f"- I{i.id} | {i.estado} | {i.titulo} | problema: {i.problema[:200]} | beneficio: {(i.beneficio or '')[:120]}"
+                   for i in f["ideas"]) or "- (ninguna)"
+    lh = "\n".join(f"- H{h.id} | {h.sesion.cliente_nombre or 'cliente'} | {h.cuadrante} | {h.tema}"
+                   + (f" | trabajo: {h.trabajo[:140]}" if h.trabajo else "") + (f" | oportunidad: {h.oportunidad[:140]}" if h.oportunidad else "")
+                   + f" | «{h.cita[:140]}»" for h in f["hallazgos"]) or "- (ninguno)"
+    lo = "\n".join(f"- O{o.id} | {o.sesion.cliente_nombre or 'cliente'} | {o.tipo} | «{o.cita[:150]}»" for o in f["objeciones"]) or "- (ninguna)"
     lq = "\n".join(f"- Q{q.id} | {q.tipo} | {q.severidad} | {q.titulo} | «{(q.cita or q.detalle)[:160]}»"
                    for q in f["quejas"][:80]) or "- (ninguna)"
     lb = "\n".join(f"- B{b.id} | {b.tipo} | {b.sesion.competidor.nombre} | {b.titulo} | {b.detalle[:160]}"
-                   for b in f["benchmark"][:80]) or "- (ninguno)"
+                   for b in f["benchmark"]) or "- (ninguno)"
     lm = "\n".join(f"- {m.clave} | {m.area.nombre} | {m.nombre}" for m in mcis)
     area = db.scalar(select(Area).where(Area.clave == "innovacion"))
     p = diagnostico.prompt_vigente(db, area) if area else None
     prompt = f"""Prepara el análisis para el Círculo de Innovación mensual de OneCore.
 Consolida ideas del equipo (I), hallazgos de la voz del cliente (H), objeciones de ventas (O), quejas y tareas de
 clientes de la agenda mensual (Q) y conclusiones del benchmark de competidores (B: oportunidades de servicio,
-diferenciadores del competidor y lo que conviene crear o incrementar) en iniciativas: una
-iniciativa junta todo lo que habla del MISMO problema. No inventes iniciativas sin fuentes. Cada iniciativa:
-título corto, descripción (qué se haría), impacto 1-5 y esfuerzo 1-5 (justificados por la evidencia), la MCI que más
-mueve (clave de la lista) y las fuentes que la sostienen. Elige como cita el código H u O más representativo.
+diferenciadores del competidor y lo que conviene crear o incrementar) en CLUSTERS (iniciativas): un cluster junta
+todo lo que habla del MISMO problema u oportunidad.
+- NO hay límite de clusters: crea uno por cada problema u oportunidad distinta que tenga evidencia, aunque solo lo
+  sostenga una fuente. No fuerces uniones de temas distintos para que salgan menos, y no dejes fuentes sin cluster si
+  señalan algo distinto a lo demás.
+- Asigna a cada cluster TODAS las fuentes que hablan de ese problema (de cualquier tipo y cliente): así se ve cuáles
+  tienen más actividad. Una fuente puede ir en un solo cluster.
+- No inventes clusters sin fuentes.
+Cada cluster: título corto, descripción breve (1-2 frases: qué se haría), impacto 1-5 y esfuerzo 1-5 (justificados
+por la evidencia), la MCI que más mueve (clave de la lista) y las fuentes. Elige como cita el código H u O más representativo.
 Luego da una lectura estratégica: qué iniciativas atacan el mismo riesgo, cuáles compiten por la misma capacidad,
 qué aprobarías ya y qué con condición. Lista las ideas que no consolidaste con el motivo.
 
@@ -138,8 +194,8 @@ Benchmark de competidores:
 
 JSON: {{"lectura":"5-7 frases","iniciativas":[{{"titulo":"...","descripcion":"...","impacto":4,"esfuerzo":2,"mci":"clave",
 "fuentes":{{"ideas":["I1"],"hallazgos":["H3"],"objeciones":["O2"],"quejas":["Q4"],"benchmark":["B2"]}},"cita":"H3"}}],"sueltas":[{{"idea":"I7","motivo":"..."}}]}}
-Máximo 8 iniciativas, ordenadas de mayor a menor evidencia."""
-    res, meta = ia.cliente().pedir_json(prompt, max_tokens=4000, system=diagnostico.system_area(p))
+Ordénalos de mayor a menor evidencia (más fuentes, de más tipos y clientes distintos primero)."""
+    res, meta = ia.cliente().pedir_json(prompt, max_tokens=16000, system=diagnostico.system_area(p))
     ids_i = {i.id for i in f["ideas"]}
     ids_h = {h.id: h for h in f["hallazgos"]}
     ids_o = {o.id: o for o in f["objeciones"]}
@@ -164,7 +220,7 @@ Máximo 8 iniciativas, ordenadas de mayor a menor evidencia."""
         db.delete(ini)
     db.flush()
     orden = 0
-    for it in (res.get("iniciativas") or [])[:8]:
+    for it in (res.get("iniciativas") or [])[:MAX_CLUSTERS]:
         if not isinstance(it, dict) or not it.get("titulo"):
             continue
         fu = it.get("fuentes") if isinstance(it.get("fuentes"), dict) else {}
@@ -201,6 +257,20 @@ Máximo 8 iniciativas, ordenadas de mayor a menor evidencia."""
     c.analisis = {"lectura": str(res.get("lectura") or "")[:3000], "sueltas": sueltas, "modelo": meta.get("modelo"),
                   "fuentes": {"ideas": len(f["ideas"]), "aprobadas": f["aprobadas"], "hallazgos": len(f["hallazgos"]),
                               "objeciones": len(f["objeciones"]), "quejas": len(f["quejas"]), "benchmark": len(f["benchmark"])}}
+    db.flush()
+    db.refresh(c)
+    for k, x in enumerate(ranking(db, c), 1):
+        x["ini"].orden = k
+    usadas = {k: set() for k in ("ideas", "hallazgos", "objeciones", "benchmark")}
+    for ini in c.iniciativas:
+        for k in usadas:
+            usadas[k] |= set((ini.fuentes or {}).get(k) or [])
+    c.analisis["usadas"] = {k: len(v) for k, v in usadas.items()}
+    c.analisis["disponibles"] = disponibles
+    c.analisis["enviadas"] = {"ideas": len(f["ideas"]), "hallazgos": len(f["hallazgos"]), "objeciones": len(f["objeciones"]),
+                              "benchmark": len(f["benchmark"])}
+    from sqlalchemy.orm.attributes import flag_modified
+    flag_modified(c, "analisis")
     c.estado = "votacion" if orden else "preparacion"
     auditar(db, "consolidar", "circulo", c.id, usuario.id, iniciativas=orden)
     db.commit()
