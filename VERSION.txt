@@ -1,2 +1,2 @@
-9bb0653 Se retira el diagnóstico semanal de GuardIA por área: tablero, kardex, menú, página y tarea programada
-2026-12-02 10:01:57 -0600
+b7b2c74 Ideas: filtros, indicadores por mes de registro (hora local) con Reconsiderar y sin calificar, implementadas por fecha real, columna Registro
+2026-12-02 18:52:16 -0600

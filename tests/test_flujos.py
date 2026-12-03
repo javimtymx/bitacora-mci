@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -273,3 +273,38 @@ def test_campos_opcionales_vacios(manuel, db, fake):
 def test_formulario_invalido_responde_con_mensaje(manuel, db):
     r = manuel.post("/api/ia/compromiso", data={**_form_comp(db), "area_id": "x"})
     assert r.status_code == 422 and "area_id" in r.json()["mensaje"]
+
+
+def test_ideas_filtros_indicadores_y_mes_de_registro(manuel, admin, db, fake):
+    from app.services import indicadores
+    fake.respuestas = [{"impacto": 5, "esfuerzo": 2, "fortaleza": "fuerte", "observaciones": [], "preguntas": []}]
+    d = {"titulo": "Alerta de vigencia de padrón", "problema": "Clientes pierden el padrón de importadores",
+         "beneficio": "Evitar 3 suspensiones al mes", "origen": "cambio_ley", "area_id": _manuel(db).area_id}
+    r = manuel.post("/api/ia/idea", data=d).json()
+    manuel.post("/ideas", data={**d, "revision_id": r["revision_id"], "decision": "propio"})
+    # una idea sin calificar (como las que nacen de la voz del cliente) de otro mes
+    viejo = Idea(autor_id=_manuel(db).id, area_id=_manuel(db).area_id, titulo="Validador de facturas XML",
+                 problema="Validar facturas de proveedores", origen="queja", creado=datetime(2026, 1, 15, 18))
+    db.add(viejo)
+    db.commit()
+    i = db.scalar(select(Idea).where(Idea.titulo.like("Alerta%")))
+    mes = hoy().strftime("%Y-%m")
+    html = admin.get("/ideas?filtro=todas").text
+    assert f"Registradas en {indicadores.nombre_mes(mes).lower()}" in html
+    kpi = html.split('class="idea-kpis"')[1].split("</div>")[0]
+    assert "Ganancia rápida</span><b>1</b>" in kpi  # cuenta lo registrado este mes
+    assert indicadores.nombre_mes("2026-01") in html  # columna con el mes de registro
+    # filtros
+    assert "Validador de facturas" not in admin.get("/ideas?filtro=todas&cuadrante=Ganancia rápida").text.split("<tbody>")[1]
+    t = admin.get("/ideas?filtro=todas&cuadrante=sin_calificar").text.split("<tbody>")[1]
+    assert "Validador de facturas" in t and "Alerta de vigencia" not in t
+    t = admin.get("/ideas?filtro=todas&mes=2026-01").text
+    assert "Validador de facturas" in t.split("<tbody>")[1] and "Alerta de vigencia" not in t.split("<tbody>")[1]
+    assert "Registradas en enero 2026" in t  # el indicador sigue al mes elegido
+    assert "Alerta de vigencia" in admin.get("/ideas?filtro=todas&q=padrón").text.split("<tbody>")[1]
+    # implementada por avance al 100%: cuenta en «Implementadas» del mes y regresa con los filtros
+    r = admin.post(f"/ideas/{i.id}/avance", data={"avance": 100}, headers={"referer": "http://t/ideas?filtro=todas&q=padr"},
+                   follow_redirects=False)
+    assert r.headers["location"] == "/ideas?filtro=todas&q=padr"
+    html = admin.get("/ideas?filtro=todas").text
+    assert f"Implementadas en {indicadores.nombre_mes(mes).lower()}</span><b>1</b>" in html

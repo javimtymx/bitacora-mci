@@ -3,22 +3,39 @@
 {% block content %}
 <div class="top"><h1>Ideas de innovación</h1>
   <button class="btn yellow" type="button" data-open="nueva-idea">{{ icon('plus') }}Nueva idea</button></div>
-<div class="grid4">
-  <div class="kpi"><span class="lbl">Ganancia rápida</span><b>{{ matriz['Ganancia rápida'] }}</b><span class="muted small">alto impacto · bajo esfuerzo</span></div>
-  <div class="kpi"><span class="lbl">Proyecto</span><b>{{ matriz['Proyecto'] }}</b><span class="muted small">alto impacto · alto esfuerzo</span></div>
-  <div class="kpi"><span class="lbl">Relleno</span><b>{{ matriz['Relleno'] }}</b><span class="muted small">bajo impacto · bajo esfuerzo</span></div>
-  <div class="kpi"><span class="lbl">Implementadas este mes</span><b>{{ implementadas }}</b><span class="muted small">meta: 1 por persona al mes</span></div>
+{% macro kpi(lbl, n, sub, cu='', cls='') %}<a class="kpi idea-kpi {{ cls }} {{ 'on' if cu and f.cuadrante == cu and f.mes == mes_kpi }}" href="?{{ ([('filtro', 'todas'), ('mes', mes_kpi)] + ([('cuadrante', cu)] if cu else []))|urlencode }}"><span class="lbl">{{ lbl }}</span><b>{{ n }}</b><span class="muted small">{{ sub }}</span></a>{% endmacro %}
+<div class="idea-kpis">
+  {{ kpi('Registradas en ' ~ nombre_mes(mes_kpi)|lower, del_mes, (matriz.sin_calificar ~ ' sin calificar') if matriz.sin_calificar else 'todas calificadas') }}
+  {{ kpi('Ganancia rápida', matriz['Ganancia rápida'], 'alto impacto · bajo esfuerzo', 'Ganancia rápida') }}
+  {{ kpi('Proyecto', matriz['Proyecto'], 'alto impacto · alto esfuerzo', 'Proyecto') }}
+  {{ kpi('Relleno', matriz['Relleno'], 'bajo impacto · bajo esfuerzo', 'Relleno') }}
+  {{ kpi('Reconsiderar', matriz['Reconsiderar'], 'bajo impacto · alto esfuerzo', 'Reconsiderar') }}
+  <a class="kpi idea-kpi" href="?{{ [('filtro', 'todas'), ('estado', 'implementada')]|urlencode }}"><span class="lbl">Implementadas en {{ nombre_mes(mes_kpi)|lower }}</span><b>{{ implementadas }}</b><span class="muted small">{{ personas_impl }} de {{ n_personas }} personas · meta: 1 por persona al mes</span></a>
 </div>
+<p class="muted small" style="margin:-8px 2px 0">Los indicadores cuentan las ideas <b>registradas</b> en {{ nombre_mes(mes_kpi)|lower }} (hora de México) según su cuadrante de impacto/esfuerzo; elige otro mes en el filtro «Registrada en». Clic en un indicador para ver esas ideas.</p>
 <section class="card pad">
   <div class="tabs">
-    <a href="?filtro=activas" class="{{ 'on' if filtro=='activas' }}">Activas</a>
-    <a href="?filtro=mias" class="{{ 'on' if filtro=='mias' }}">Mías</a>
-    <a href="?filtro=todas" class="{{ 'on' if filtro=='todas' }}">Todas</a>
+    {% for k, t in [('activas', 'Activas'), ('mias', 'Mías'), ('todas', 'Todas')] %}<a href="?{{ ([('filtro', k)] + f.items()|selectattr('1')|list)|urlencode }}" class="{{ 'on' if filtro==k }}">{{ t }}</a>{% endfor %}
   </div>
-  <div class="tbl"><table><thead><tr><th>Idea</th><th>Autor</th><th>Origen</th><th>I/E</th><th>Cuadrante</th><th>Calidad</th><th>Estado</th><th>Avance</th><th></th></tr></thead><tbody>
+  <form class="idea-filtros" method="get" action="/ideas">
+    <input type="hidden" name="filtro" value="{{ filtro }}">
+    <label class="idea-buscar">{{ icon('search', 15) }}<input class="input" name="q" value="{{ f.q }}" placeholder="Buscar en título o problema" aria-label="Buscar"></label>
+    <select class="input" name="mes" onchange="this.form.submit()" aria-label="Mes de registro"><option value="">Registrada en: todos los meses</option>{% for m in meses %}<option value="{{ m }}" {{ 'selected' if f.mes == m }}>Registrada en {{ nombre_mes(m)|lower }}</option>{% endfor %}</select>
+    <select class="input" name="estado" onchange="this.form.submit()" aria-label="Estado"><option value="">Todos los estados</option>{% for e in ['propuesta','validada','en_curso','implementada','descartada'] %}<option value="{{ e }}" {{ 'selected' if f.estado == e }}>{{ e.replace('_', ' ')|capitalize }}</option>{% endfor %}</select>
+    <select class="input" name="cuadrante" onchange="this.form.submit()" aria-label="Cuadrante"><option value="">Todos los cuadrantes</option>{% for c in cuadrantes %}<option {{ 'selected' if f.cuadrante == c }}>{{ c }}</option>{% endfor %}<option value="sin_calificar" {{ 'selected' if f.cuadrante == 'sin_calificar' }}>Sin calificar</option></select>
+    <select class="input" name="area" onchange="this.form.submit()" aria-label="Área"><option value="">Todas las áreas</option>{% for a in areas %}<option value="{{ a.id }}" {{ 'selected' if f.area == a.id|string }}>{{ a.nombre }}</option>{% endfor %}</select>
+    <select class="input" name="autor" onchange="this.form.submit()" aria-label="Autor"><option value="">Todos los autores</option>{% for x in autores %}<option value="{{ x.id }}" {{ 'selected' if f.autor == x.id|string }}>{{ x.nombre }}</option>{% endfor %}</select>
+    <select class="input" name="origen" onchange="this.form.submit()" aria-label="Origen"><option value="">Todos los orígenes</option>{% for o in origenes %}<option value="{{ o }}" {{ 'selected' if f.origen == o }}>{{ o.replace('_', ' ')|capitalize }}</option>{% endfor %}</select>
+    <button class="btn sm soft">{{ icon('search', 14) }}Buscar</button>
+    {% if hay_filtros %}<a class="btn sm ghost" href="?filtro={{ filtro }}">Limpiar filtros</a>{% endif %}
+    <span class="muted small" style="margin-left:auto">{{ n_filtradas }} idea{{ 's' if n_filtradas != 1 }}{{ ' (se muestran 300)' if n_filtradas > 300 }}</span>
+  </form>
+  <div class="tbl"><table><thead><tr><th>Idea</th><th>Autor</th><th>Registro</th><th>Origen</th><th>I/E</th><th>Cuadrante</th><th>Calidad</th><th>Estado</th><th>Avance</th><th></th></tr></thead><tbody>
   {% for i in lista %}<tr id="idea-{{ i.id }}">
     <td><b>{{ i.titulo }}</b><div class="muted small" style="white-space:pre-line;overflow-wrap:anywhere;margin-top:2px">{{ i.problema }}</div>{% if i.sesion_id %}<a class="lnk small" href="/sesiones/{{ i.sesion_id }}" style="margin-top:4px;display:inline-flex">{{ icon('users', 14) }}Ver la sesión con el cliente</a>{% endif %}</td>
-    <td>{{ i.autor.nombre }}<div class="muted small">{{ i.area.nombre }}</div></td><td>{{ i.origen.replace('_',' ') }}</td>
+    <td>{{ i.autor.nombre }}<div class="muted small">{{ i.area.nombre }}</div></td>
+    <td style="white-space:nowrap" title="Registrada el {{ hora_local(i.creado) }}"><b style="font-weight:600">{{ nombre_mes(mes_de[i.id]) }}</b><div class="muted small">{{ hora_local(i.creado)[:10] }}</div></td>
+    <td>{{ i.origen.replace('_',' ') }}</td>
     <td>{{ i.impacto or '—' }}/{{ i.esfuerzo or '—' }}</td><td>{{ i.cuadrante or '—' }}</td>
     <td>{% if i.fortaleza %}<span class="tag {{ 'g' if i.fortaleza=='fuerte' else 'o' if i.fortaleza=='media' else 'r' }}">{{ i.fortaleza }}</span>{% endif %}{% if i.duplicado_de %} <span class="tag n">posible duplicado</span>{% endif %}</td>
     <td>{% if u.es_lider %}<form method="post" action="/ideas/{{ i.id }}/estado"><select class="input" name="estado" onchange="this.form.submit()" style="min-height:34px">
@@ -28,7 +45,7 @@
     <td><div class="row" style="gap:2px;flex-wrap:nowrap">{{ hist.boton('hist-idea-' ~ i.id, n_ed.get(i.id, 0)) }}
       {% if puede_editar_idea(u, i) %}<button class="btn sm ghost" type="button" data-open="ed-idea" aria-label="Editar idea" title="Editar"
         data-fill-ei-id="{{ i.id }}" data-fill-ei-titulo="{{ i.titulo }}" data-fill-ei-problema="{{ i.problema }}" data-fill-ei-beneficio="{{ i.beneficio }}" data-fill-ei-area="{{ i.area_id }}" data-fill-ei-motivo="">{{ icon('edit', 15) }}</button>{% endif %}</div></td></tr>
-  {% else %}<tr><td colspan="9" class="muted">Sin ideas registradas.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="10" class="muted">{{ 'Ninguna idea con estos filtros.' if hay_filtros else 'Sin ideas registradas.' }}</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endblock %}

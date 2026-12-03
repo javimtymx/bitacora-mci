@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -566,25 +566,79 @@ def cerrar_remediacion(rid: int, request: Request, resultado: str = Form(...), c
 
 # ---------------------------------------------------------------- ideas
 
+CUADRANTES_IDEA = ("Ganancia rápida", "Proyecto", "Relleno", "Reconsiderar")
+
+
+def _mes_local(dt) -> str:
+    from ..services.util import dia_local
+    d = dia_local(dt.isoformat()) if dt else None
+    return d.strftime("%Y-%m") if d else ""
+
+
 @router.get("/ideas")
-def ideas(request: Request, filtro: str = "activas", db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
-    q = select(Idea)
+def ideas(request: Request, filtro: str = "activas", q: str = "", estado: str = "", cuadrante: str = "", area: str = "",
+          autor: str = "", origen: str = "", mes: str = "", db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    from ..models import Auditoria
+    from ..services import historial, indicadores
+    from ..services.util import hoy, rango_utc
+    todas = list(db.scalars(select(Idea).order_by(Idea.creado.desc(), Idea.id.desc())))
+    mes_de = {i.id: _mes_local(i.creado) for i in todas}
+    meses = sorted({m for m in mes_de.values() if m}, reverse=True)
+    lista = todas
     if filtro == "mias":
-        q = q.where(Idea.autor_id == u.id)
+        lista = [i for i in lista if i.autor_id == u.id]
     elif filtro == "activas":
-        q = q.where(Idea.estado.not_in(("implementada", "descartada")))
-    lista = list(db.scalars(q.order_by(Idea.actualizado.desc()).limit(300)))
-    mes = utcnow().replace(day=1, hour=0, minute=0, second=0)
-    del_mes = list(db.scalars(select(Idea).where(Idea.creado >= mes)))
-    matriz = {k: sum(1 for i in del_mes if i.cuadrante == k) for k in ("Ganancia rápida", "Proyecto", "Relleno", "Reconsiderar")}
-    implementadas = sum(1 for i in db.scalars(select(Idea).where(Idea.estado == "implementada", Idea.actualizado >= mes)))
+        lista = [i for i in lista if i.estado not in ("implementada", "descartada")]
+    qn = q.strip().lower()
+    if qn:
+        lista = [i for i in lista if qn in f"{i.titulo} {i.problema} {i.beneficio or ''}".lower()]
+    if estado:
+        lista = [i for i in lista if i.estado == estado]
+    if cuadrante:
+        lista = [i for i in lista if (i.cuadrante or "sin_calificar") == cuadrante]
+    if area.isdigit():
+        lista = [i for i in lista if i.area_id == int(area)]
+    if autor.isdigit():
+        lista = [i for i in lista if i.autor_id == int(autor)]
+    if origen:
+        lista = [i for i in lista if i.origen == origen]
+    if mes:
+        lista = [i for i in lista if mes_de[i.id] == mes]
+    n_filtradas = len(lista)
+    lista = lista[:300]
+
+    # indicadores de arriba: las ideas REGISTRADAS en el mes elegido (o el actual), hora de México
+    mes_kpi = mes or hoy().strftime("%Y-%m")
+    del_mes = [i for i in todas if mes_de[i.id] == mes_kpi]
+    matriz = {k: sum(1 for i in del_mes if i.cuadrante == k) for k in CUADRANTES_IDEA}
+    matriz["sin_calificar"] = sum(1 for i in del_mes if not i.cuadrante)
+    # implementadas: cuándo se pasaron a «implementada» (auditoría), no cuándo se editaron por última vez
+    y, mm = map(int, mes_kpi.split("-"))
+    from datetime import date as _d, timedelta as _td
+    ini_m = _d(y, mm, 1)
+    fin_m = (_d(y + (mm == 12), mm % 12 + 1, 1) - _td(days=1))
+    ini, fin = rango_utc(ini_m, fin_m)
+    cuando: dict[int, object] = {}
+    for r in db.scalars(select(Auditoria).where(Auditoria.entidad == "idea", Auditoria.accion == "estado")
+                        .order_by(Auditoria.creado)):
+        if (r.detalle or {}).get("estado") == "implementada":
+            cuando[r.entidad_id] = r.creado
+    impl = [i for i in todas if i.estado == "implementada" and ini <= (cuando.get(i.id) or i.actualizado) <= fin]
+    personas = len({i.autor_id for i in impl})
+    n_personas = db.scalar(select(func.count(Usuario.id)).where(Usuario.activo.is_(True))) or 0
+
     areas = list(db.scalars(select(Area).where(Area.activo.is_(True)).order_by(Area.nombre)))
-    from ..services import historial
+    autores = sorted({i.autor for i in todas if i.autor}, key=lambda x: x.nombre)
+    origenes = sorted({i.origen for i in todas if i.origen})
     ids = [i.id for i in lista]
     n_ed = historial.conteos(db, "idea", ids)
     ediciones = {i: historial.de(db, "idea", i) for i in n_ed}
-    return render(request, "ideas.html", u, "ideas", lista=lista, filtro=filtro, matriz=matriz,
-                  implementadas=implementadas, areas=areas, n_ed=n_ed, ediciones=ediciones,
+    f = {"q": q.strip(), "estado": estado, "cuadrante": cuadrante, "area": area, "autor": autor, "origen": origen, "mes": mes}
+    return render(request, "ideas.html", u, "ideas", lista=lista, filtro=filtro, matriz=matriz, mes_kpi=mes_kpi,
+                  implementadas=len(impl), personas_impl=personas, n_personas=n_personas, del_mes=len(del_mes),
+                  areas=areas, autores=autores, origenes=origenes, meses=meses, mes_de=mes_de, f=f,
+                  hay_filtros=any(f.values()), n_filtradas=n_filtradas, nombre_mes=indicadores.nombre_mes,
+                  n_ed=n_ed, ediciones=ediciones, cuadrantes=CUADRANTES_IDEA,
                   areas_por_id={a.id: a.nombre for a in areas}, puede_editar_idea=_puede_editar_idea)
 
 
@@ -646,21 +700,34 @@ def avance_idea(iid: int, request: Request, avance: int = Form(...), db: Session
     if not i or (i.autor_id != u.id and not u.es_lider):
         raise HTTPException(403)
     i.avance = max(0, min(100, avance))
-    i.estado = "implementada" if i.avance >= 100 else "en_curso"
+    nuevo = "implementada" if i.avance >= 100 else "en_curso"
+    if nuevo != i.estado:  # queda la fecha en que se implementó (para «Implementadas en el mes»)
+        auditar(db, "estado", "idea", i.id, u.id, estado=nuevo, por="avance")
+    i.estado = nuevo
     db.commit()
-    return ir("/ideas")
+    return _volver_ideas(request)
 
 
 @router.post("/ideas/{iid}/estado")
-def estado_idea(iid: int, estado: str = Form(...), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+def estado_idea(iid: int, request: Request, estado: str = Form(...), db: Session = Depends(get_db),
+                u: Usuario = Depends(usuario_actual)):
     i = db.get(Idea, iid)
     if not i or not u.es_lider:
         raise HTTPException(403)
     from ..models import ESTADOS_IDEA
-    if estado in ESTADOS_IDEA:
+    if estado in ESTADOS_IDEA and estado != i.estado:
         i.estado = estado
         auditar(db, "estado", "idea", i.id, u.id, estado=estado)
         db.commit()
+    return _volver_ideas(request)
+
+
+def _volver_ideas(request: Request):
+    """Regresa a la lista con los mismos filtros."""
+    from urllib.parse import urlparse
+    ref = urlparse(request.headers.get("referer") or "")
+    if ref.path == "/ideas":
+        return ir("/ideas" + (f"?{ref.query}" if ref.query else ""))
     return ir("/ideas")
 
 
