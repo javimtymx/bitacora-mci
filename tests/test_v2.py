@@ -399,3 +399,84 @@ def test_circulo_sin_limite_de_clusters_y_ranking_por_evidencia(admin, manuel, d
     t = admin.get(f"/circulo/{c.id}").text
     assert "Ranking de clusters" in t and "Top 1" in t and "Mapa de iniciativas" in t  # el mapa impacto/esfuerzo sigue
     assert "usan 14 de 14 fuentes disponibles" in t
+
+
+def test_circulo_consolidacion_progresiva_por_lotes_reintentos_y_reanudar(admin, db, fake, monkeypatch):
+    """Sin tiempo agotado: por lotes cortos, cada paso guardado; si falla, sigue desde ahí (botón o solo)."""
+    from datetime import timedelta as _td
+    from app.models import utcnow
+    from app.services import innovacion
+    monkeypatch.setattr(innovacion, "LOTE", 3)
+    autor = _manuel(db)
+    m = _mci(db, "ret-corp")
+    ids = []
+    for k in range(7):
+        i = Idea(autor_id=autor.id, area_id=m.area_id, titulo=f"Idea {k}", problema=f"Problema {k}", origen="queja", estado="validada")
+        db.add(i)
+        db.flush()
+        ids.append(i.id)
+    db.commit()
+    admin.post("/circulo", data={"mes": "2026-12"})
+    c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()))
+
+    def lote(nums):  # un cluster por idea del lote que llega en el prompt
+        return {"clusters": [{"titulo": f"Cluster de idea {n}", "descripcion": "d", "impacto": 4, "esfuerzo": 2,
+                              "mci": "ret-corp", "fuentes": [f"I{n}"]} for n in nums]}
+    # 3 lotes; el 2º falla las 3 veces (tiempo agotado) → se detiene con el lote 1 guardado
+    fake.respuestas = [lote(ids), TimeoutError("timeout"), TimeoutError("timeout"), TimeoutError("timeout")]
+    admin.post(f"/circulo/{c.id}/consolidar")
+    db.expire_all()
+    c = db.get(CirculoInnovacion, c.id)
+    pr = c.analisis["proceso"]
+    assert pr["estado"] == "error" and pr["fase"] == "lotes" and len(pr["lotes"]) == 3 and list(pr["parciales_por_lote"]) == ["0"]
+    assert "Continuar consolidación" in admin.get(f"/circulo/{c.id}").text
+    n_prompts = len(fake.prompts)
+    # continuar: NO repite el lote 1; hace lotes 2 y 3, la fusión (une dos clusters) y la lectura
+    fake.respuestas = [lote(ids), lote(ids),
+                       {"uniones": [{"une": ["C1", "C4"], "titulo": "Cluster unido", "descripcion": "u", "impacto": 5, "esfuerzo": 2,
+                                     "mci": "ret-corp"}]},
+                       {"lectura": "Lectura final"}]
+    admin.post(f"/circulo/{c.id}/consolidar")
+    assert len(fake.prompts) - n_prompts == 4 and "lote 2 de 3" in fake.prompts[n_prompts]
+    db.expire_all()
+    c = db.get(CirculoInnovacion, c.id)
+    assert c.estado == "votacion" and c.analisis["proceso"]["estado"] == "listo" and c.analisis["lectura"] == "Lectura final"
+    tit = [i.titulo for i in c.iniciativas]
+    assert "Cluster unido" in tit and len(tit) == 6  # 7 ideas en 7 clusters, dos unidos en uno
+    unido = next(i for i in c.iniciativas if i.titulo == "Cluster unido")
+    assert len(unido.fuentes["ideas"]) == 2 and unido.orden == 1  # las fuentes las une el código; es el de más evidencia
+    assert c.analisis["usadas"]["ideas"] == 7
+    # si el servidor se cae a medias (sin latido), la página lo reanuda sola desde su último paso
+    c.analisis = {**c.analisis, "proceso": {"estado": "corriendo", "fase": "lectura", "fusionados": [
+        {"titulo": "Solo uno", "descripcion": "d", "impacto": 3, "esfuerzo": 3, "mci": "", "fuentes": [f"I{ids[0]}"], "cita": ""}],
+        "lotes": [[f"I{ids[0]}"]], "latido": (utcnow() - _td(minutes=10)).isoformat()}}
+    db.commit()
+    fake.respuestas = [{"lectura": "Reanudada"}]
+    admin.get(f"/circulo/{c.id}")
+    db.expire_all()
+    c = db.get(CirculoInnovacion, c.id)
+    assert c.analisis["lectura"] == "Reanudada" and [i.titulo for i in c.iniciativas] == ["Solo uno"]
+
+
+def test_circulo_lote_con_respuesta_incompleta_se_parte_en_dos(admin, db, fake, monkeypatch):
+    from app.services import innovacion
+    monkeypatch.setattr(innovacion, "LOTE", 40)
+    autor = _manuel(db)
+    m = _mci(db, "ret-corp")
+    ids = []
+    for k in range(8):
+        i = Idea(autor_id=autor.id, area_id=m.area_id, titulo=f"Idea {k}", problema=f"Problema {k}", origen="queja", estado="validada")
+        db.add(i)
+        db.flush()
+        ids.append(i.id)
+    db.commit()
+    admin.post("/circulo", data={"mes": "2026-12"})
+    c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()))
+    incompleta = ValueError("La IA devolvió una respuesta incompleta después de reintentar.")
+    cl = lambda: {"clusters": [{"titulo": f"C{n}", "descripcion": "d", "impacto": 4, "esfuerzo": 2, "fuentes": [f"I{n}"]} for n in ids]}
+    # el único lote sale incompleto 3 veces → se parte en dos; cada mitad responde; fusión; lectura
+    fake.respuestas = [incompleta, incompleta, incompleta, cl(), cl(), {"uniones": []}, {"lectura": "ok"}]
+    admin.post(f"/circulo/{c.id}/consolidar")
+    db.expire_all()
+    c = db.get(CirculoInnovacion, c.id)
+    assert c.analisis["proceso"]["estado"] == "listo" and len(c.iniciativas) == 8 and c.analisis["proceso"]["lotes_total"] == 2

@@ -60,7 +60,6 @@ def fuentes(db: Session) -> dict:
 
 
 TOPES = {"ideas": 200, "hallazgos": 450, "objeciones": 200, "benchmark": 200}  # lo que se manda a GuardIA por corrida
-MAX_CLUSTERS = 60  # solo por seguridad del tamaño de la respuesta; no es una meta
 
 
 def popularidad(ini: Iniciativa, h: dict, o: dict, b: dict, ideas: dict) -> dict:
@@ -96,183 +95,369 @@ def ranking(db: Session, c: CirculoInnovacion) -> list[dict]:
     return out
 
 
-CONSOLIDANDO_MAX = 15 * 60  # segundos: si no terminó en este tiempo, el proceso se cayó y se puede volver a lanzar
+# ------------------------------------------------------------------ consolidación progresiva (sin tiempo agotado)
+# En lugar de una sola llamada enorme a la IA (que con muchas fuentes pasaba del tiempo límite), se hace por pasos
+# cortos y cada paso se guarda en la base: 1) LOTES de ~60 fuentes → clusters parciales; 2) FUSIÓN de los clusters que
+# hablan de lo mismo entre lotes (solo títulos: cabe aunque sean cientos; las fuentes las une el código, no la IA, así
+# que no se pierde ninguna); 3) LECTURA estratégica; 4) se guardan las iniciativas. Si algo se cae (la IA, el servidor
+# o un despliegue), el proceso sigue desde el último paso guardado: lo reanuda la propia página o el botón.
+
+LOTE = 40                 # fuentes por llamada a la IA (si aun así la respuesta sale incompleta, el lote se parte en dos)
+LATIDO_MAX = 6 * 60       # segundos sin avance para dar por caído un proceso y reanudarlo
+REINTENTOS = 3            # por paso, con espera creciente
+CONSOLIDANDO_MAX = LATIDO_MAX  # compatibilidad
+
+
+def _proceso(c: CirculoInnovacion) -> dict:
+    return dict((c.analisis or {}).get("proceso") or {})
+
+
+def _guardar_proceso(db: Session, c: CirculoInnovacion, pr: dict) -> None:
+    from sqlalchemy.orm.attributes import flag_modified
+    from ..models import utcnow
+    pr["latido"] = utcnow().isoformat(timespec="seconds")
+    c.analisis = {**(c.analisis or {}), "proceso": pr}
+    flag_modified(c, "analisis")
+    db.commit()
+
+
+def _latido_reciente(pr: dict) -> bool:
+    from datetime import datetime
+    from ..models import utcnow
+    try:
+        t = datetime.fromisoformat(pr.get("latido") or pr.get("inicio") or "")
+    except ValueError:
+        return False
+    return (utcnow() - t).total_seconds() < LATIDO_MAX
 
 
 def consolidando(c: CirculoInnovacion) -> bool:
-    from datetime import datetime
-    pr = (c.analisis or {}).get("proceso") or {}
-    if pr.get("estado") != "corriendo":
-        return False
-    try:
-        inicio = datetime.fromisoformat(pr.get("inicio", ""))
-    except ValueError:
-        return False
-    from ..models import utcnow
-    return (utcnow() - inicio).total_seconds() < CONSOLIDANDO_MAX
+    pr = _proceso(c)
+    return pr.get("estado") == "corriendo" and _latido_reciente(pr)
 
 
-def marcar_consolidando(c: CirculoInnovacion) -> None:
+def detenido(c: CirculoInnovacion) -> bool:
+    """Quedó a medias (se cayó el servidor o el proceso): hay que reanudarlo desde su último paso."""
+    pr = _proceso(c)
+    return pr.get("estado") == "corriendo" and not _latido_reciente(pr)
+
+
+def marcar_consolidando(c: CirculoInnovacion, reanudar: bool = False) -> None:
     from ..models import utcnow
-    c.analisis = {**(c.analisis or {}), "proceso": {"estado": "corriendo", "inicio": utcnow().isoformat(timespec="seconds")}}
+    ahora = utcnow().isoformat(timespec="seconds")
+    pr = _proceso(c) if reanudar else {}
+    if not reanudar or pr.get("fase") in (None, "", "listo"):
+        pr = {"fase": "preparar", "inicio": ahora}
+    pr.update(estado="corriendo", latido=ahora, error="")
+    c.analisis = {**(c.analisis or {}), "proceso": pr}
+
+
+def avance(c: CirculoInnovacion) -> dict:
+    """Para mostrar en la página: en qué paso va."""
+    pr = _proceso(c)
+    fase = pr.get("fase") or ""
+    tot, hechos = len(pr.get("lotes") or []), len(pr.get("parciales_por_lote") or {})
+    txt = {"preparar": "Reuniendo las fuentes",
+           "lotes": f"Agrupando fuentes en clusters: lote {min(hechos + 1, tot)} de {tot}",
+           "fusion": f"Uniendo clusters repetidos entre lotes ({sum(len(v) for v in (pr.get('parciales_por_lote') or {}).values())} parciales)",
+           "lectura": "Escribiendo la lectura estratégica", "guardar": "Guardando las iniciativas"}.get(fase, "Preparando")
+    pct = {"preparar": 3, "fusion": 85, "lectura": 92, "guardar": 97}.get(fase, 5 + round(80 * hechos / tot) if tot else 5)
+    return {"texto": txt, "pct": pct, "fase": fase, "error": pr.get("error") or "", "estado": pr.get("estado") or ""}
 
 
 def consolidar_en_fondo(cid: int, uid: int) -> None:
-    """La consolidación en segundo plano, con un reintento si la IA falla de forma pasajera."""
+    """Corre los pasos que falten. Cada paso se guarda; un error deja el avance para continuar después."""
     import logging
-    import time as _t
     from ..db import SessionLocal
     log = logging.getLogger("bitacora.circulo")
-    for intento in (1, 2):
-        with SessionLocal() as db:
-            c, u = db.get(CirculoInnovacion, cid), db.get(Usuario, uid)
-            try:
-                consolidar(db, c, u)
-                return
-            except Exception as e:  # noqa: BLE001
-                db.rollback()
-                log.warning("Consolidación del círculo %s, intento %s: %s: %s", cid, intento, type(e).__name__, e)
-                if intento == 1 and not isinstance(e, ia.IANoDisponible):
-                    _t.sleep(10)
-                    continue
-                c = db.get(CirculoInnovacion, cid)
-                msg = str(e)[:200] if isinstance(e, (ia.IANoDisponible, ValueError)) else "Ocurrió un error inesperado."
-                c.analisis = {**(c.analisis or {}), "proceso": {"estado": "error", "error": msg}}
-                db.commit()
-                return
+    with SessionLocal() as db:
+        c, u = db.get(CirculoInnovacion, cid), db.get(Usuario, uid)
+        if not c or not u:
+            return
+        try:
+            consolidar(db, c, u)
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            c = db.get(CirculoInnovacion, cid)
+            log.warning("Consolidación del círculo %s detenida en «%s»: %s: %s", cid, _proceso(c).get("fase"), type(e).__name__, e)
+            pr = _proceso(c)
+            msg = str(e)[:200] if isinstance(e, (ia.IANoDisponible, ValueError)) else "La IA no respondió a tiempo."
+            pr.update(estado="error", error=msg + " El avance quedó guardado: al reintentar sigue desde ese paso.")
+            _guardar_proceso(db, c, pr)
+
+
+def _pedir(prompt: str, max_tokens: int, system: str | None) -> dict:
+    """Una llamada corta a la IA con reintentos y espera creciente (5 s, 20 s)."""
+    import time as _t
+    ultimo = None
+    for k in range(REINTENTOS):
+        try:
+            res, _meta = ia.cliente().pedir_json(prompt, max_tokens=max_tokens, system=system)
+            return res if isinstance(res, dict) else {}
+        except ia.IANoDisponible:
+            raise
+        except Exception as e:  # noqa: BLE001
+            ultimo = e
+            if k < REINTENTOS - 1:
+                _t.sleep(5 * (4 ** k) if not _en_pruebas() else 0)
+    raise ultimo  # type: ignore[misc]
+
+
+def _en_pruebas() -> bool:
+    import sys
+    return "pytest" in sys.modules
+
+
+def _texto_fuente(cod: str, x) -> str:
+    t = cod[0]
+    if t == "I":
+        return f"- {cod} | idea ({x.estado}) | {x.titulo} | problema: {x.problema[:200]} | beneficio: {(x.beneficio or '')[:120]}"
+    if t == "H":
+        return (f"- {cod} | voz del cliente · {x.sesion.cliente_nombre or 'cliente'} | {x.cuadrante} | {x.tema}"
+                + (f" | trabajo: {x.trabajo[:140]}" if x.trabajo else "") + (f" | oportunidad: {x.oportunidad[:140]}" if x.oportunidad else "")
+                + f" | «{x.cita[:140]}»")
+    if t == "O":
+        return f"- {cod} | objeción · {x.sesion.cliente_nombre or 'cliente'} | {x.tipo} | «{x.cita[:150]}»"
+    return f"- {cod} | benchmark · {x.sesion.competidor.nombre} | {x.tipo} | {x.titulo} | {x.detalle[:160]}"
+
+
+def _cargar_fuentes(db: Session, codigos: list[str]) -> dict[str, object]:
+    por = {"I": Idea, "H": Hallazgo, "O": Objecion, "B": InsightBenchmark}
+    out = {}
+    for t, modelo in por.items():
+        ids = [int(c_[1:]) for c_ in codigos if c_[0] == t]
+        for x in db.scalars(select(modelo).where(modelo.id.in_(ids))) if ids else []:
+            out[f"{t}{x.id}"] = x
+    return out
+
+
+def _cluster(it: dict, validos: set[str], mcis: dict) -> dict | None:
+    if not isinstance(it, dict) or not it.get("titulo"):
+        return None
+    fu = it.get("fuentes")
+    if isinstance(fu, dict):  # formato anterior: {"ideas":["I1"], "hallazgos":["H3"], ...}
+        fu = [x for v in fu.values() for x in (v or [])]
+    cods = []
+    for x in fu or []:
+        k = str(x).strip().upper()
+        if k in validos and k not in cods:
+            cods.append(k)
+    if not cods:
+        return None
+    def n(v, d=3):
+        try:
+            return max(1, min(5, int(v)))
+        except (TypeError, ValueError):
+            return d
+    cita = str(it.get("cita") or "").strip().upper()
+    return {"titulo": str(it["titulo"])[:200], "descripcion": str(it.get("descripcion") or "")[:1500],
+            "impacto": n(it.get("impacto")), "esfuerzo": n(it.get("esfuerzo")),
+            "mci": str(it.get("mci") or "") if str(it.get("mci") or "") in mcis else "",
+            "fuentes": cods, "cita": cita if cita in cods else ""}
+
+
+INSTRUCCIONES = """Agrupa en CLUSTERS (iniciativas) las fuentes de abajo: ideas del equipo (I), voz del cliente (H),
+objeciones de ventas (O) y conclusiones del benchmark de competidores (B). Un cluster junta todo lo que habla del
+MISMO problema u oportunidad.
+- NO hay límite de clusters: uno por cada problema u oportunidad distinta con evidencia, aunque lo sostenga una sola
+  fuente. No fuerces uniones de temas distintos y no dejes fuera fuentes que señalan algo distinto a lo demás.
+- Pon en cada cluster TODAS sus fuentes (códigos). Cada fuente en un solo cluster. No inventes clusters sin fuentes.
+- Por cluster: título corto, descripción de 1-2 frases (qué se haría), impacto 1-5 y esfuerzo 1-5 (por la
+  evidencia), la MCI que más mueve (clave de la lista) y como cita el código H u O más representativo."""
 
 
 def consolidar(db: Session, c: CirculoInnovacion, usuario: Usuario) -> CirculoInnovacion:
-    f = fuentes(db)
-    mcis = list(db.scalars(select(Mci).where(Mci.activo.is_(True))))
-    disponibles = {k: len(f[k]) for k in TOPES}
-    f["ideas"], f["hallazgos"] = f["ideas"][:TOPES["ideas"]], f["hallazgos"][:TOPES["hallazgos"]]
-    f["objeciones"], f["benchmark"] = f["objeciones"][:TOPES["objeciones"]], f["benchmark"][:TOPES["benchmark"]]
-    li = "\n".join(f"- I{i.id} | {i.estado} | {i.titulo} | problema: {i.problema[:200]} | beneficio: {(i.beneficio or '')[:120]}"
-                   for i in f["ideas"]) or "- (ninguna)"
-    lh = "\n".join(f"- H{h.id} | {h.sesion.cliente_nombre or 'cliente'} | {h.cuadrante} | {h.tema}"
-                   + (f" | trabajo: {h.trabajo[:140]}" if h.trabajo else "") + (f" | oportunidad: {h.oportunidad[:140]}" if h.oportunidad else "")
-                   + f" | «{h.cita[:140]}»" for h in f["hallazgos"]) or "- (ninguno)"
-    lo = "\n".join(f"- O{o.id} | {o.sesion.cliente_nombre or 'cliente'} | {o.tipo} | «{o.cita[:150]}»" for o in f["objeciones"]) or "- (ninguna)"
-    lq = "\n".join(f"- Q{q.id} | {q.tipo} | {q.severidad} | {q.titulo} | «{(q.cita or q.detalle)[:160]}»"
-                   for q in f["quejas"][:80]) or "- (ninguna)"
-    lb = "\n".join(f"- B{b.id} | {b.tipo} | {b.sesion.competidor.nombre} | {b.titulo} | {b.detalle[:160]}"
-                   for b in f["benchmark"]) or "- (ninguno)"
-    lm = "\n".join(f"- {m.clave} | {m.area.nombre} | {m.nombre}" for m in mcis)
+    """Ejecuta (o continúa) los pasos de la consolidación. Cada paso deja su resultado guardado."""
+    pr = _proceso(c)
+    if pr.get("estado") != "corriendo":
+        marcar_consolidando(c, reanudar=True)
+        pr = _proceso(c)
+    mcis = {m.clave: m for m in db.scalars(select(Mci).where(Mci.activo.is_(True)))}
+    lm = "\n".join(f"- {m.clave} | {m.area.nombre} | {m.nombre}" for m in mcis.values())
     area = db.scalar(select(Area).where(Area.clave == "innovacion"))
-    p = diagnostico.prompt_vigente(db, area) if area else None
-    prompt = f"""Prepara el análisis para el Círculo de Innovación mensual de OneCore.
-Consolida ideas del equipo (I), hallazgos de la voz del cliente (H), objeciones de ventas (O), quejas y tareas de
-clientes de la agenda mensual (Q) y conclusiones del benchmark de competidores (B: oportunidades de servicio,
-diferenciadores del competidor y lo que conviene crear o incrementar) en CLUSTERS (iniciativas): un cluster junta
-todo lo que habla del MISMO problema u oportunidad.
-- NO hay límite de clusters: crea uno por cada problema u oportunidad distinta que tenga evidencia, aunque solo lo
-  sostenga una fuente. No fuerces uniones de temas distintos para que salgan menos, y no dejes fuentes sin cluster si
-  señalan algo distinto a lo demás.
-- Asigna a cada cluster TODAS las fuentes que hablan de ese problema (de cualquier tipo y cliente): así se ve cuáles
-  tienen más actividad. Una fuente puede ir en un solo cluster.
-- No inventes clusters sin fuentes.
-Cada cluster: título corto, descripción breve (1-2 frases: qué se haría), impacto 1-5 y esfuerzo 1-5 (justificados
-por la evidencia), la MCI que más mueve (clave de la lista) y las fuentes. Elige como cita el código H u O más representativo.
-Luego da una lectura estratégica: qué iniciativas atacan el mismo riesgo, cuáles compiten por la misma capacidad,
-qué aprobarías ya y qué con condición. Lista las ideas que no consolidaste con el motivo.
+    system = diagnostico.system_area(diagnostico.prompt_vigente(db, area) if area else None)
+
+    # 1) preparar: qué fuentes entran (se fija la lista para que un reinicio use exactamente las mismas)
+    if pr.get("fase") == "preparar" or not pr.get("lotes"):
+        f = fuentes(db)
+        disponibles = {k: len(f[k]) for k in TOPES}
+        cods = ([f"H{x.id}" for x in f["hallazgos"][:TOPES["hallazgos"]]] + [f"O{x.id}" for x in f["objeciones"][:TOPES["objeciones"]]]
+                + [f"I{x.id}" for x in f["ideas"][:TOPES["ideas"]]] + [f"B{x.id}" for x in f["benchmark"][:TOPES["benchmark"]]])
+        enviadas = {k: sum(1 for x in cods if x[0] == k[0].upper()) for k in TOPES}
+        enviadas["hallazgos"] = sum(1 for x in cods if x[0] == "H")
+        # lotes mezclados por tipo para que cada lote pueda juntar voz del cliente con ideas y benchmark
+        por_tipo = {t: [x for x in cods if x[0] == t] for t in "HOIB"}
+        n_lotes = max(1, -(-len(cods) // LOTE))
+        lotes = [[] for _ in range(n_lotes)]
+        k = 0
+        for t in "HOIB":
+            for x in por_tipo[t]:
+                lotes[k % n_lotes].append(x)
+                k += 1
+        pr.update(fase="lotes" if cods else "guardar", lotes=[l_ for l_ in lotes if l_], parciales_por_lote={},
+                  disponibles=disponibles, enviadas=enviadas, aprobadas=f["aprobadas"],
+                  fuentes_conteo={"ideas": len(f["ideas"]), "aprobadas": f["aprobadas"], "hallazgos": len(f["hallazgos"]),
+                                  "objeciones": len(f["objeciones"]), "quejas": 0, "benchmark": len(f["benchmark"])})
+        _guardar_proceso(db, c, pr)
+
+    # 2) lotes: cada uno es una llamada corta; se guarda en cuanto termina
+    lotes = pr.get("lotes") or []
+    if pr.get("fase") == "lotes":
+        hechos = pr.setdefault("parciales_por_lote", {})
+        i = 0
+        while i < len(lotes):
+            if str(i) in hechos:
+                i += 1
+                continue
+            lote = lotes[i]
+            fx = _cargar_fuentes(db, lote)
+            lote = [x for x in lote if x in fx]
+            solo_uno = len(lotes) == 1
+            prompt = f"""{INSTRUCCIONES}
+{'Además da una lectura estratégica (5-7 frases): qué clusters atacan el mismo riesgo, cuáles compiten por la misma capacidad, qué aprobarías ya y qué con condición; y lista las ideas que no consolidaste con el motivo.' if solo_uno else ''}
 
 <datos>
 MCI (clave | área | nombre):
 {lm}
-Ideas del equipo:
-{li}
-Voz del cliente:
-{lh}
-Objeciones:
-{lo}
-Quejas y tareas de clientes:
-{lq}
-Benchmark de competidores:
-{lb}
+Fuentes (lote {i + 1} de {len(lotes)}):
+{chr(10).join(_texto_fuente(x, fx[x]) for x in lote)}
 </datos>
 
-JSON: {{"lectura":"5-7 frases","iniciativas":[{{"titulo":"...","descripcion":"...","impacto":4,"esfuerzo":2,"mci":"clave",
-"fuentes":{{"ideas":["I1"],"hallazgos":["H3"],"objeciones":["O2"],"quejas":["Q4"],"benchmark":["B2"]}},"cita":"H3"}}],"sueltas":[{{"idea":"I7","motivo":"..."}}]}}
-Ordénalos de mayor a menor evidencia (más fuentes, de más tipos y clientes distintos primero)."""
-    res, meta = ia.cliente().pedir_json(prompt, max_tokens=16000, system=diagnostico.system_area(p))
-    ids_i = {i.id for i in f["ideas"]}
-    ids_h = {h.id: h for h in f["hallazgos"]}
-    ids_o = {o.id: o for o in f["objeciones"]}
-    ids_q = {q.id: q for q in f["quejas"]}
-    ids_b = {b.id: b for b in f["benchmark"]}
-    por_clave = {m.clave: m for m in mcis}
-
-    def codigos(lista, pref, validos):
-        out = []
-        for x in lista or []:
+JSON: {{"clusters":[{{"titulo":"...","descripcion":"...","impacto":4,"esfuerzo":2,"mci":"clave","fuentes":["H3","I1","B2"],"cita":"H3"}}]{',"lectura":"...","sueltas":[{"idea":"I7","motivo":"..."}]' if solo_uno else ''}}}
+Ordénalos de mayor a menor evidencia."""
             try:
-                n = int(str(x).upper().lstrip(pref))
+                res = _pedir(prompt, 8000, system)
             except ValueError:
+                # respuesta incompleta (demasiados clusters para una respuesta): se parte el lote y se sigue
+                if len(lote) < 6:
+                    raise
+                mitad = len(lote) // 2
+                lotes[i:i + 1] = [lote[:mitad], lote[mitad:]]
+                pr["lotes"] = lotes
+                _guardar_proceso(db, c, pr)
                 continue
-            if n in validos and n not in out:
-                out.append(n)
-        return out
+            validos = set(lote)
+            cl = [x for x in (_cluster(it, validos, mcis) for it in (res.get("clusters") or res.get("iniciativas") or [])) if x]
+            hechos[str(i)] = cl
+            if solo_uno:
+                pr["lectura"] = str(res.get("lectura") or "")[:3000]
+                pr["sueltas_ia"] = res.get("sueltas") or []
+            _guardar_proceso(db, c, pr)
+            i += 1
+        pr["fase"] = "fusion" if len(lotes) > 1 else ("guardar" if pr.get("lectura") is not None and "lectura" in pr else "lectura")
+        _guardar_proceso(db, c, pr)
 
+    # 3) fusión entre lotes: solo títulos (cabe aunque sean cientos); el código une las fuentes
+    if pr.get("fase") == "fusion":
+        parciales = [x for k in sorted(pr["parciales_por_lote"], key=int) for x in pr["parciales_por_lote"][k]]
+        lista = "\n".join(f"- C{n + 1} | {x['titulo']} | {x['descripcion'][:110]}" for n, x in enumerate(parciales))
+        try:
+            res = _pedir(f"""Estos clusters salieron de analizar las fuentes por lotes; algunos hablan del MISMO problema u
+    oportunidad porque venían de lotes distintos. Indica cuáles se unen. Solo une los que de verdad son el mismo tema;
+    los que no menciones se quedan como están. Para cada unión da el título y la descripción del cluster unido, impacto y
+    esfuerzo 1-5 y la MCI (clave).
+    
+    MCI: {', '.join(mcis)}
+    Clusters:
+    {lista}
+    
+    JSON: {{"uniones":[{{"une":["C1","C7"],"titulo":"...","descripcion":"...","impacto":4,"esfuerzo":2,"mci":"clave"}}]}}""", 6000, system)
+        except ValueError:  # si la fusión no se pudo leer, se quedan los clusters de cada lote (no se pierde nada)
+            res = {"uniones": []}
+        usados, finales = set(), []
+        for u_ in res.get("uniones") or []:
+            if not isinstance(u_, dict):
+                continue
+            idx = []
+            for x in u_.get("une") or []:
+                try:
+                    j = int(str(x).upper().lstrip("C")) - 1
+                except ValueError:
+                    continue
+                if 0 <= j < len(parciales) and j not in usados and j not in idx:
+                    idx.append(j)
+            if len(idx) < 2:
+                continue
+            usados |= set(idx)
+            partes = [parciales[j] for j in idx]
+            fus = list(dict.fromkeys(x for p_ in partes for x in p_["fuentes"]))
+            base = max(partes, key=lambda p_: len(p_["fuentes"]))
+            it = {**base, "titulo": u_.get("titulo") or base["titulo"], "descripcion": u_.get("descripcion") or base["descripcion"],
+                  "impacto": u_.get("impacto") or max(p_["impacto"] for p_ in partes),
+                  "esfuerzo": u_.get("esfuerzo") or max(p_["esfuerzo"] for p_ in partes),
+                  "mci": u_.get("mci") or base["mci"], "fuentes": fus}
+            cl = _cluster(it, set(fus), mcis)
+            if cl:
+                cl["cita"] = cl["cita"] or base.get("cita", "")
+                finales.append(cl)
+        finales += [x for j, x in enumerate(parciales) if j not in usados]
+        pr.update(fase="lectura", fusionados=finales)
+        _guardar_proceso(db, c, pr)
+
+    # 4) lectura estratégica (si falla no detiene nada: las iniciativas valen sin ella)
+    if pr.get("fase") == "lectura":
+        finales = pr.get("fusionados") or [x for v in (pr.get("parciales_por_lote") or {}).values() for x in v]
+        top = sorted(finales, key=lambda x: -len(x["fuentes"]))[:30]
+        try:
+            res = _pedir("Para el Círculo de Innovación de OneCore, da una lectura estratégica (5-7 frases) de estos clusters: "
+                         "qué atacan el mismo riesgo, cuáles compiten por la misma capacidad, qué aprobarías ya y qué con condición.\n"
+                         + "\n".join(f"- {x['titulo']} ({len(x['fuentes'])} fuentes, impacto {x['impacto']}, esfuerzo {x['esfuerzo']})" for x in top)
+                         + '\nJSON: {"lectura":"..."}', 1500, system)
+            pr["lectura"] = str(res.get("lectura") or "")[:3000]
+        except Exception:  # noqa: BLE001
+            pr["lectura"] = ""
+        pr["fase"] = "guardar"
+        _guardar_proceso(db, c, pr)
+
+    # 5) guardar las iniciativas (rápido, sin IA)
+    finales = pr.get("fusionados") or [x for k in sorted((pr.get("parciales_por_lote") or {}), key=int)
+                                       for x in pr["parciales_por_lote"][k]]
     for ini in list(c.iniciativas):
         for v in list(ini.votos):
             db.delete(v)
         db.delete(ini)
     db.flush()
-    orden = 0
-    for it in (res.get("iniciativas") or [])[:MAX_CLUSTERS]:
-        if not isinstance(it, dict) or not it.get("titulo"):
-            continue
-        fu = it.get("fuentes") if isinstance(it.get("fuentes"), dict) else {}
-        fs = {"ideas": codigos(fu.get("ideas"), "I", ids_i), "hallazgos": codigos(fu.get("hallazgos"), "H", ids_h),
-              "objeciones": codigos(fu.get("objeciones"), "O", ids_o), "quejas": codigos(fu.get("quejas"), "Q", ids_q),
-              "benchmark": codigos(fu.get("benchmark"), "B", ids_b)}
+    todos = [x for cl in finales for x in cl["fuentes"]]
+    fx = _cargar_fuentes(db, list(dict.fromkeys(todos + [x for l_ in lotes for x in l_ if x[0] == "I"])))
+    nombre = {"I": "ideas", "H": "hallazgos", "O": "objeciones", "B": "benchmark"}
+    for k, cl in enumerate(finales, 1):
+        fs = {"ideas": [], "hallazgos": [], "objeciones": [], "quejas": [], "benchmark": []}
+        for x in cl["fuentes"]:
+            if x in fx:
+                fs[nombre[x[0]]].append(int(x[1:]))
         if not any(fs.values()):
             continue
-        cita = ""
-        ct = str(it.get("cita") or "").upper()
-        if ct.startswith("H") and ct[1:].isdigit() and int(ct[1:]) in ids_h:
-            cita = ids_h[int(ct[1:])].cita
-        elif ct.startswith("O") and ct[1:].isdigit() and int(ct[1:]) in ids_o:
-            cita = ids_o[int(ct[1:])].cita
-        elif ct.startswith("Q") and ct[1:].isdigit() and int(ct[1:]) in ids_q:
-            cita = ids_q[int(ct[1:])].cita or ids_q[int(ct[1:])].titulo
-        elif ct.startswith("B") and ct[1:].isdigit() and int(ct[1:]) in ids_b:
-            cita = ids_b[int(ct[1:])].cita or ids_b[int(ct[1:])].titulo
-        elif fs["hallazgos"]:
-            cita = ids_h[fs["hallazgos"][0]].cita
-        imp = max(1, min(5, int(it.get("impacto") or 3)))
-        esf = max(1, min(5, int(it.get("esfuerzo") or 3)))
-        orden += 1
-        m = por_clave.get(str(it.get("mci") or ""))
-        db.add(Iniciativa(circulo_id=c.id, orden=orden, titulo=str(it["titulo"])[:200],
-                          descripcion=str(it.get("descripcion") or "")[:1500], impacto=imp, esfuerzo=esf,
-                          cuadrante=ia.cuadrante(imp, esf), mci_id=m.id if m else None, fuentes=fs, cita=cita[:1500]))
-    sueltas = []
-    for s in (res.get("sueltas") or [])[:30]:
-        if isinstance(s, dict):
-            n = codigos([s.get("idea")], "I", ids_i)
-            if n:
-                sueltas.append({"idea_id": n[0], "motivo": str(s.get("motivo") or "")[:300]})
-    c.analisis = {"lectura": str(res.get("lectura") or "")[:3000], "sueltas": sueltas, "modelo": meta.get("modelo"),
-                  "fuentes": {"ideas": len(f["ideas"]), "aprobadas": f["aprobadas"], "hallazgos": len(f["hallazgos"]),
-                              "objeciones": len(f["objeciones"]), "quejas": len(f["quejas"]), "benchmark": len(f["benchmark"])}}
+        ct = cl.get("cita") or next((x for x in cl["fuentes"] if x[0] in "HO"), "") or cl["fuentes"][0]
+        o_ = fx.get(ct)
+        cita = (getattr(o_, "cita", "") or getattr(o_, "titulo", "") or "") if o_ else ""
+        m = mcis.get(cl.get("mci") or "")
+        db.add(Iniciativa(circulo_id=c.id, orden=k, titulo=cl["titulo"], descripcion=cl["descripcion"],
+                          impacto=cl["impacto"], esfuerzo=cl["esfuerzo"], cuadrante=ia.cuadrante(cl["impacto"], cl["esfuerzo"]),
+                          mci_id=m.id if m else None, fuentes=fs, cita=cita[:1500]))
     db.flush()
     db.refresh(c)
     for k, x in enumerate(ranking(db, c), 1):
         x["ini"].orden = k
-    usadas = {k: set() for k in ("ideas", "hallazgos", "objeciones", "benchmark")}
-    for ini in c.iniciativas:
-        for k in usadas:
-            usadas[k] |= set((ini.fuentes or {}).get(k) or [])
-    c.analisis["usadas"] = {k: len(v) for k, v in usadas.items()}
-    c.analisis["disponibles"] = disponibles
-    c.analisis["enviadas"] = {"ideas": len(f["ideas"]), "hallazgos": len(f["hallazgos"]), "objeciones": len(f["objeciones"]),
-                              "benchmark": len(f["benchmark"])}
+    # ideas que no quedaron en ningún cluster
+    en_cluster = {x for x in todos if x[0] == "I"}
+    sueltas = []
+    for s_ in pr.get("sueltas_ia") or []:
+        if isinstance(s_, dict) and str(s_.get("idea") or "").upper() in fx:
+            sueltas.append({"idea_id": int(str(s_["idea"]).upper()[1:]), "motivo": str(s_.get("motivo") or "")[:300]})
+    vistas = {s_["idea_id"] for s_ in sueltas}
+    for x in [x for l_ in lotes for x in l_ if x[0] == "I"]:
+        if x not in en_cluster and int(x[1:]) not in vistas:
+            sueltas.append({"idea_id": int(x[1:]), "motivo": "No se relacionó con las demás fuentes."})
+    usadas = {v: sum(1 for x in set(todos) if x[0] == k) for k, v in nombre.items()}
+    n = len(c.iniciativas)
+    pr.update(estado="listo", fase="listo", lotes_total=len(lotes), parciales_por_lote={}, fusionados=[], lotes=[])
     from sqlalchemy.orm.attributes import flag_modified
+    c.analisis = {"lectura": pr.get("lectura") or "", "sueltas": sueltas[:60], "modelo": "progresivo",
+                  "fuentes": pr.get("fuentes_conteo") or {}, "usadas": usadas, "disponibles": pr.get("disponibles") or {},
+                  "enviadas": pr.get("enviadas") or {}, "proceso": {k: v for k, v in pr.items() if k in ("estado", "fase", "inicio", "lotes_total")}}
     flag_modified(c, "analisis")
-    c.estado = "votacion" if orden else "preparacion"
-    auditar(db, "consolidar", "circulo", c.id, usuario.id, iniciativas=orden)
+    c.estado = "votacion" if n else "preparacion"
+    auditar(db, "consolidar", "circulo", c.id, usuario.id, iniciativas=n, lotes=len(lotes))
     db.commit()
     return c
 

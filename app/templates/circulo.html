@@ -13,9 +13,10 @@
 
 {% if c.estado == 'preparacion' %}
 <section class="card pad"><h2>Consolidar con Guard<span class="gia">IA</span></h2><span class="muted">La IA junta las ideas del equipo (validadas, en curso y propuestas que no sean débiles), los hallazgos de clientes de los últimos 4 meses y las objeciones de ventas, y los agrupa en iniciativas con su evidencia.</span>
-  {% if consolidando %}<div class="cint" style="margin:0"><span class="ic">{{ icon('ia') }}</span><span><b>GuardIA está consolidando…</b> Toma de 1 a 3 minutos; esta página se actualiza sola. Puedes salir y regresar.</span></div>
-  {% else %}{% if (an.proceso or {}).estado == 'error' %}<div class="small" style="color:var(--red)">La consolidación anterior falló: {{ an.proceso.error }} Vuelve a intentarlo.</div>{% endif %}
-  {% if u.es_lider %}<form method="post" action="/circulo/{{ c.id }}/consolidar"><button class="btn aibtn">{{ icon('ia') }}Consolidar iniciativas</button></form>{% endif %}{% endif %}</section>
+  {% if consolidando %}<div class="cint" style="margin:0;flex-wrap:wrap"><span class="ic">{{ icon('ia') }}</span><span style="flex:1 1 300px"><b>GuardIA está consolidando por lotes…</b> {{ avance.texto }}. Cada paso se guarda: puedes salir y regresar, y si algo se cae continúa desde ahí. Esta página se actualiza sola.</span>
+    <div class="meter" style="flex:1 1 100%;height:8px"><span style="width:{{ avance.pct }}%;background:var(--teal)"></span></div></div>
+  {% else %}{% if avance.estado == 'error' %}<div class="small" style="color:var(--red)">La consolidación se detuvo en «{{ avance.texto|lower }}»: {{ avance.error }}</div>{% endif %}
+  {% if u.es_lider %}<form method="post" action="/circulo/{{ c.id }}/consolidar"><button class="btn aibtn">{{ icon('ia') }}{{ 'Continuar consolidación' if avance.estado == 'error' else 'Consolidar iniciativas' }}</button></form>{% endif %}{% endif %}</section>
 {% else %}
 {% if an.fuentes %}<div class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 16px">
   <div class="stat"><span class="ico" style="background:var(--mint);color:var(--teal)">{{ icon('idea') }}</span><span style="font-weight:600">Ideas del equipo</span><b>{{ an.fuentes.ideas }}</b></div>
@@ -24,6 +25,14 @@
   {% if an.fuentes.quejas is defined %}<div class="stat"><span class="ico" style="background:var(--mint);color:var(--teal)">{{ icon('alert') }}</span><span style="font-weight:600">Quejas y tareas de clientes</span><b>{{ an.fuentes.quejas }}</b></div>
   <div class="stat"><span class="ico" style="background:var(--mint);color:var(--teal)">{{ icon('briefcase') }}</span><span style="font-weight:600">Benchmark</span><b>{{ an.fuentes.benchmark }}</b></div>{% endif %}
   <div class="stat"><span class="ico" style="background:#FFE9C2;color:#7A4600">{{ icon('ia') }}</span><span style="font-weight:600">Iniciativas</span><b>{{ c.iniciativas|length }}</b></div></div>{% endif %}
+{% if c.estado == 'votacion' and (consolidando or avance.estado == 'error' or (u.es_lider and not votaron)) %}
+<div class="card pad" style="gap:8px">
+  {% if consolidando %}<div class="row" style="gap:10px"><b>GuardIA está volviendo a consolidar…</b><span class="small muted">{{ avance.texto }} · cada paso se guarda y la página se actualiza sola</span></div>
+    <div class="meter" style="height:8px"><span style="width:{{ avance.pct }}%;background:var(--teal)"></span></div>
+  {% else %}<div class="row between" style="gap:10px">
+    <span class="small">{% if avance.estado == 'error' %}<span style="color:var(--red)">La consolidación se detuvo en «{{ avance.texto|lower }}»: {{ avance.error }}</span>{% else %}<span class="muted">Mientras nadie haya votado puedes volver a consolidar con las fuentes más recientes (por lotes, sin tiempo agotado).</span>{% endif %}</span>
+    {% if u.es_lider and not votaron %}<form method="post" action="/circulo/{{ c.id }}/consolidar"><button class="btn sm aibtn">{{ icon('ia', 15) }}{{ 'Continuar consolidación' if avance.estado == 'error' else 'Volver a consolidar' }}</button></form>{% endif %}</div>{% endif %}
+</div>{% endif %}
 {% if an.lectura %}<div class="cint"><span class="ic">{{ icon('ia') }}</span><span style="flex:1 1 420px"><b>Lectura estratégica de la IA:</b> {{ an.lectura }}</span></div>{% endif %}
 <div class="grid2" style="grid-template-columns:1.3fr 1fr">
 <section class="card pad"><div class="row between"><h2>Mapa de iniciativas</h2><span class="small muted">Tamaño = evidencia · número = lugar en el ranking</span></div>{{ mapa }}</section>

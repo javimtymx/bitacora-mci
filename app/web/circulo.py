@@ -55,8 +55,13 @@ def _circulo(db: Session, cid: int) -> CirculoInnovacion:
 
 
 @router.get("/{cid}")
-def ver(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+def ver(cid: int, request: Request, fondo: BackgroundTasks, db: Session = Depends(get_db),
+        u: Usuario = Depends(usuario_actual)):
     c = _circulo(db, cid)
+    if innovacion.detenido(c):  # se cayó a medias (reinicio, despliegue): se reanuda solo desde su último paso
+        innovacion.marcar_consolidando(c, reanudar=True)
+        db.commit()
+        fondo.add_task(innovacion.consolidar_en_fondo, c.id, u.id)
     mios = innovacion.mis_puntos(db, c, u.id)
     votaron = innovacion.votantes(c)
     nombres = {x.id: x for x in db.scalars(select(Usuario))}
@@ -64,7 +69,7 @@ def ver(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = 
     resultados_visibles = c.estado in ("decisiones", "cerrado")
     props = {ini.id: pvs.ultima(db, ini) for ini in c.iniciativas}
     return render(request, "circulo.html", u, "circulo", c=c, mios=mios, usados=sum(mios.values()), props=props,
-                  consolidando=innovacion.consolidando(c),
+                  consolidando=innovacion.consolidando(c), avance=innovacion.avance(c),
                   votaron=votaron, nombres=nombres, ideas=ideas, mapa=graficas.mapa_iniciativas(c.iniciativas),
                   conteo=innovacion.conteo(c), visibles=resultados_visibles, ranking=innovacion.ranking(db, c),
                   orden_rank=request.query_params.get("rank", "evidencia"),
@@ -84,10 +89,13 @@ def consolidar(cid: int, request: Request, fondo: BackgroundTasks, db: Session =
     if innovacion.consolidando(c):
         flash(request, "GuardIA ya está consolidando; la página se actualiza sola al terminar.")
         return ir(f"/circulo/{cid}")
-    innovacion.marcar_consolidando(c)
+    pr = (c.analisis or {}).get("proceso") or {}
+    reanudar = pr.get("estado") in ("error", "corriendo") and pr.get("fase") not in (None, "", "listo")
+    innovacion.marcar_consolidando(c, reanudar=reanudar)
     db.commit()
     fondo.add_task(innovacion.consolidar_en_fondo, c.id, u.id)
-    flash(request, "GuardIA está consolidando las iniciativas (1 a 3 minutos). Puedes salir; la página se actualiza sola.")
+    flash(request, ("GuardIA continúa la consolidación desde el último paso guardado." if reanudar else
+                    "GuardIA está consolidando las iniciativas por lotes. Puedes salir; la página muestra el avance y se actualiza sola."))
     return ir(f"/circulo/{cid}")
 
 

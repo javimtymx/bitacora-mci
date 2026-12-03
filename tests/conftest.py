@@ -35,6 +35,8 @@ class FakeIA:
         self.prompts.append(prompt)
         self.systems.append(system)
         r = self.respuestas.pop(0) if self.respuestas else {"veredicto": "ok", "observaciones": []}
+        if isinstance(r, Exception):  # para simular tiempo agotado u otra falla de la IA
+            raise r
         return r, {"modelo": "fake", "tin": 10, "tout": 5}
 
     def pedir_json_vivo(self, prompt, max_tokens=1200, timeout=15, system=None, esquema=None):

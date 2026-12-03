@@ -1,2 +1,2 @@
-f0719ce Círculo: clusters sin límite de 8, más fuentes con contexto, ranking por evidencia y votos; mapa impacto/esfuerzo con muchos clusters
-2026-12-03 11:26:39 -0600
+03b0804 Círculo: consolidación progresiva por lotes con avance guardado, reintentos, lotes que se parten si la respuesta sale incompleta y reanudación automática
+2026-12-03 11:49:50 -0600
