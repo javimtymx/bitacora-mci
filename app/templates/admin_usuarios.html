@@ -52,6 +52,8 @@
     <label class="check"><input type="checkbox" name="avisos_triage" value="true" {{ 'checked' if x.avisos_triage is not false }}>Recibe el aviso de cada ticket nuevo por clasificar (triage)</label>
     <span class="muted small" style="margin-top:-6px">Aplica a quien tiene acceso a Triage (los administradores siempre lo tienen). Los demás avisos de tickets (los suyos, los asignados a él o como jefe directo) siguen llegando.</span>
     <label class="check"><input type="checkbox" name="revisa_tickets" value="true" {{ 'checked' if x.revisa_tickets }}>Revisa tickets de otros: puede cerrar o regresar a «En curso» tickets en revisión</label>
+    <label class="check"><input type="checkbox" name="es_ingeniero" value="true" {{ 'checked' if x.es_ingeniero }}>Es ingeniero de Sistemas: aparece en la Semana del equipo y en la daily de proyectos</label>
+    <label class="check"><input type="checkbox" name="autoriza_vobo" value="true" {{ 'checked' if x.autoriza_vobo }}>Autoriza VoBo de proyectos (Operaciones): registra el documento firmado y verifica las firmas</label>
     <span class="muted small" style="margin-top:-6px">Quien levantó el ticket siempre puede. Con este permiso también lo hace esta persona (por ejemplo, el líder de soporte), con motivo que queda en el historial.</span>
     <div class="field"><label>Horas al día para tickets (si atiende soporte)</label><input class="input" name="horas_dia" inputmode="decimal" value="{{ x.horas_dia|float if x.horas_dia is not none else '' }}" placeholder="4" style="max-width:120px">
       <span class="muted small">Con esto se calcula su carga, la fecha sugerida al planear y el Gantt. Vacío = 4 h.</span></div>

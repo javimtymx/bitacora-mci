@@ -1,0 +1,10 @@
+{# tarjeta de TAREA de proyecto (x). En el detalle abre su modal; en Tareas y soporte lleva al proyecto. #}
+<div class="tkc pj-tarea {{ 'bloq' if x.bloqueo and x.estado != 'hecho' }}" draggable="{{ 'true' if (puede is defined and puede) or x.asignado_id == u.id else 'false' }}" data-tipo="tarea" data-id="{{ x.id }}" data-estado="{{ x.estado }}">
+  <a {% if global_ is defined and global_ %}href="/proyectos/{{ x.proyecto_id }}?tarea={{ x.id }}#tareas"{% else %}href="#tareas" data-open="tarea-{{ x.id }}"{% endif %} draggable="false" class="pj-link">
+    <span class="row between" style="gap:6px"><span class="fol">TA-{{ x.id }} · Tarea</span>{% if x.bloqueo and x.estado != 'hecho' %}<span class="tag r" title="{{ x.bloqueo }}">Bloqueada</span>{% endif %}</span>
+    <b>{{ x.titulo }}</b></a>
+  <span class="small muted">{% if global_ is defined and global_ %}<b style="color:var(--ink)">PR-{{ x.proyecto_id }} {{ x.proyecto.nombre|truncate(40) }}</b>{% endif %}{% if x.sprint %}{{ ' · ' if global_ is defined and global_ }}{{ x.sprint.nombre }}{% endif %}</span>
+  {% if x.fecha_entrega %}{% set _v = x.estado != 'hecho' and x.fecha_entrega < hoy_ %}<span class="small {{ 'tarde' if _v }}"><b>{{ 'Vencida · ' if _v }}Entrega {{ x.fecha_entrega.strftime('%d/%m') }}</b></span>{% endif %}
+  {% if planes is defined %}{% set _pl = planes.get(('tarea', x.id)) %}{% if _pl %}<span class="small pj-dia">Atención: {{ 'hoy' if _pl.fecha == hoy_ else (['lun','mar','mié','jue','vie','sáb','dom'][_pl.fecha.weekday()] ~ ' ' ~ _pl.fecha.strftime('%d/%m')) }}</span>{% endif %}{% endif %}
+  <div class="ft"><span class="row" style="gap:6px">{{ avatar(x.asignado, 22) }}<span class="small">{{ x.asignado.nombre if x.asignado else 'Sin asignar' }}</span></span>{% if x.horas %}<span class="small muted">{{ x.horas|float }} h</span>{% endif %}</div>
+</div>

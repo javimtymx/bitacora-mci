@@ -1,9 +1,12 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% from "_ui.html" import icon, avatar with context %}
 {% block title %}Perfil{% endblock %}
 {% block content %}
 <div class="top"><h1>{{ u.nombre }}</h1></div>
 <div class="grid2">
 <section class="card pad"><h2>Mis datos</h2>
+  <form method="post" action="/perfil/foto" enctype="multipart/form-data" class="row" style="gap:12px">{{ avatar(u, 64) }}
+    <div class="col" style="gap:6px"><span class="small muted">Tu foto se ve en la Semana del equipo, la daily y las tareas.</span>
+      <span class="row" style="gap:6px"><input class="input" type="file" name="archivo" accept="image/png,image/jpeg,image/webp" required style="max-width:260px"><button class="btn sm dark">Subir foto</button></span></div></form>
   <div class="small">{{ u.email }}<br>Rol: {{ u.rol }} · Área: {{ u.area.nombre if u.area else '—' }}<br>Datos confidenciales: {{ 'sí' if u.puede_confidencial else 'no' }}</div></section>
 <form class="card pad" method="post" action="/perfil/password"><h2>Cambiar contraseña</h2>
   <div class="field"><label>Actual</label><input class="input" type="password" name="actual" required autocomplete="current-password"></div>

@@ -1,2 +1,1 @@
-26c12d4 Círculo: reabrir votación (solo administrador, conserva votos) y confirmación al cerrarla
-2026-12-03 13:08:43 -0600
+v20261204-1440 2644665

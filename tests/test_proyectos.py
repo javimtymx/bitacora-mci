@@ -1,0 +1,242 @@
+"""Proyectos de software y GuardIA Projects: etapas con checklist validado en el servidor, entregas con QA, VoBo
+firmado e implementación, tickets ↔ proyectos, semana del equipo y daily."""
+from datetime import date, timedelta
+
+from sqlalchemy import select
+
+from app.models import (ChecklistPunto, Daily, Entrega, PlanDiario, Proyecto, Sprint, Tarea, Ticket, Usuario)
+from app.services import proyectos as pj
+from app.services.util import hoy
+
+JSON = {"Accept": "application/json"}
+
+
+def _u(db, email):
+    return db.scalar(select(Usuario).where(Usuario.email == email))
+
+
+def _acceso(db, *emails):
+    for e in emails:
+        x = _u(db, e)
+        x.menus_extra = list(x.menus_extra or []) + ["proyectos"]
+        x.es_ingeniero = True
+    db.commit()
+
+
+def _completar(c, db, p, transicion, archivo=False):
+    puntos = pj.plantilla(db, transicion)
+    db.commit()
+    for pt in puntos:
+        datos = {"nota": "listo", "vinculo": "https://drive.example/plan" if pt.evidencia and not archivo else ""}
+        files = {"archivo": ("evidencia.pdf", b"%PDF-1.4 evidencia", "application/pdf")} if pt.evidencia and archivo else None
+        r = c.post(f"/proyectos/{p.id}/checklist/{pt.id}", data=datos, files=files)
+        assert r.status_code in (200, 303)
+
+
+def _ticket(db, titulo="Descarga masiva de reportes SAFE", **kw):
+    autor = _u(db, "mcoronado@onecore.mx")
+    t = Ticket(titulo=titulo, descripcion="Los clientes necesitan descargar todos los reportes de un periodo.",
+               esperado="Un ZIP con todos los PDF", creado_por=autor.id, estado=kw.pop("estado", "pendiente"), **kw)
+    db.add(t)
+    db.commit()
+    return t
+
+
+def test_flujo_completo_de_etapas_con_checklist_entregas_vobo_e_implementacion(admin, manuel, mario, db):
+    _acceso(db, "mcoronado@onecore.mx", "mpineda@onecore.mx")
+    manuel.post("/proyectos", data={"nombre": "Integración de reportes SAFE con Files"})
+    p = db.scalar(select(Proyecto))
+    assert p.etapa == "backlog"  # borrador: solo pide el nombre
+    # Backlog → Planeación: el servidor dice exactamente qué falta
+    r = manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON)
+    assert r.status_code == 400
+    faltan = r.json()["faltan"]
+    assert "Registrar el objetivo del proyecto." in faltan and any("Evidencia de la decisión" in x for x in faltan)
+    manuel.post(f"/proyectos/{p.id}/datos", data={"nombre": p.nombre, "objetivo": "Que el cliente baje sus reportes en un ZIP",
+                                                    "area": "Operaciones"})
+    _completar(manuel, db, p, "backlog>planeacion")
+    assert manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["etapa"] == "planeacion"
+    # Planeación → Desarrollo: alcance, responsable, fechas, criterios, sprint y plan aprobado (con archivo)
+    db.expire_all()
+    assert "Crear el plan inicial: al menos un sprint con fechas." in pj.faltantes(db, db.get(Proyecto, p.id))
+    hoy_ = hoy()
+    manuel.post(f"/proyectos/{p.id}/datos", data={
+        "nombre": p.nombre, "objetivo": "ZIP de reportes", "area": "Operaciones", "alcance": "Descarga por periodo y RFC",
+        "criterios": "Descarga 500 reportes en menos de 2 minutos", "responsable_id": _u(db, "mpineda@onecore.mx").id,
+        "fecha_inicio": hoy_.isoformat(), "fecha_objetivo": (hoy_ + timedelta(days=30)).isoformat(),
+        "firmantes": "Erick Garza - Operaciones\nGisela Treviño - Usuario"})
+    manuel.post(f"/proyectos/{p.id}/sprints", data={"nombre": "Sprint 1", "inicio": hoy_.isoformat(),
+                                                     "fin": (hoy_ + timedelta(days=13)).isoformat()})
+    _completar(manuel, db, p, "planeacion>desarrollo", archivo=True)
+    assert manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["etapa"] == "desarrollo"
+    db.expire_all()
+    p = db.get(Proyecto, p.id)
+    e = p.entregas[0]  # al pasar a Desarrollo se crea la primera entrega con el sprint
+    assert e.nombre == "Entrega 1" and e.sprints == [p.sprints[0].id]
+    # Desarrollo → QA: versión, alcance, tarea terminada vinculada y evidencia de la versión
+    manuel.post(f"/proyectos/{p.id}/tareas", data={"titulo": "Endpoint de descarga en ZIP", "sprint_id": p.sprints[0].id,
+                                                    "asignado_id": _u(db, "mpineda@onecore.mx").id})
+    ta = db.scalar(select(Tarea))
+    falta = manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["faltan"]
+    assert any("versión a probar" in x for x in falta) and any("tarea terminada" in x for x in falta)
+    manuel.post(f"/proyectos-tarea/{ta.id}/mover", data={"estado": "hecho"})
+    manuel.post(f"/proyectos/{p.id}/entregas/{e.id}", data={"nombre": e.nombre, "version": "2.4.0", "alcance": "Descarga ZIP",
+                                                            "comprometida": "1", "sprints": [p.sprints[0].id]})
+    _completar(manuel, db, p, "desarrollo>qa")
+    assert manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["etapa"] == "qa"
+    # QA rechaza: regresa a Desarrollo con motivo y se vuelve a pedir el checklist de salida de Desarrollo
+    manuel.post(f"/proyectos/{p.id}/regresar", data={"a": "desarrollo", "motivo": "QA rechazó: el ZIP sale vacío con 0 reportes"})
+    db.expire_all()
+    p = db.get(Proyecto, p.id)
+    assert p.etapa == "desarrollo" and p.entregas[0].etapa == "desarrollo"
+    assert any("Checklist:" in x for x in pj.faltantes(db, p))
+    _completar(manuel, db, p, "desarrollo>qa")
+    manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON)
+    manuel.post(f"/proyectos/{p.id}/entregas/{e.id}/qa", data={"casos": "1. Periodo con 500 reportes", "resultados": "OK",
+                                                               "defectos": "ninguno"})
+    _completar(manuel, db, p, "qa>vobo")
+    assert manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["etapa"] == "vobo"
+    # VoBo: solo una persona autorizada de Operaciones; exige todas las firmas requeridas
+    doc = {"documento": ("vobo.pdf", b"%PDF-1.4 firmado", "application/pdf")}
+    manuel.post(f"/proyectos/{p.id}/entregas/{e.id}/vobo", data={"firmas": ["Erick Garza"]}, files=doc)
+    db.expire_all()
+    assert not db.get(Entrega, e.id).vobo
+    _u(db, "mpineda@onecore.mx").autoriza_vobo = True
+    db.commit()
+    mario.post(f"/proyectos/{p.id}/entregas/{e.id}/vobo", data={"firmas": ["Erick Garza"]}, files=doc)
+    db.expire_all()
+    _completar(manuel, db, p, "vobo>implementacion")
+    falta = manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["faltan"]
+    assert any("faltan las firmas de Gisela Treviño" in x for x in falta)
+    mario.post(f"/proyectos/{p.id}/entregas/{e.id}/vobo", data={"firmas": ["Erick Garza", "Gisela Treviño"]}, files=doc)
+    assert manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["etapa"] == "implementacion"
+    # si cambia la versión aprobada, el VoBo pasa al historial y regresa a VoBo
+    manuel.post(f"/proyectos/{p.id}/entregas/{e.id}", data={"nombre": e.nombre, "version": "2.4.1", "alcance": "Descarga ZIP",
+                                                            "comprometida": "1", "sprints": [p.sprints[0].id]})
+    db.expire_all()
+    e = db.get(Entrega, e.id)
+    assert e.vobo == {} and len(e.vobo_historial) == 2 and e.etapa == "vobo" and db.get(Proyecto, p.id).etapa == "vobo"
+    mario.post(f"/proyectos/{p.id}/entregas/{e.id}/vobo", data={"firmas": ["Erick Garza", "Gisela Treviño"]}, files=doc)
+    _completar(manuel, db, p, "vobo>implementacion")
+    manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON)
+    # Implementación → Cerrado: datos de implementación y checklist de cierre
+    manuel.post(f"/proyectos/{p.id}/entregas/{e.id}/implementacion", data={"fecha_real": hoy_.isoformat(), "version": "2.4.1",
+                                                                          "validacion": "Operaciones validó con 3 clientes"})
+    _completar(manuel, db, p, "implementacion>cerrado", archivo=True)
+    assert manuel.post(f"/proyectos/{p.id}/avanzar", headers=JSON).json()["etapa"] == "cerrado"
+    db.expire_all()
+    p = db.get(Proyecto, p.id)
+    assert p.cerrado_en and p.entregas[0].etapa == "implementada"
+    html = manuel.get(f"/proyectos/{p.id}").text
+    assert "Proyecto cerrado" in html and "QA rechazó: el ZIP sale vacío" in html  # historial
+    assert "PR-%d" % p.id in manuel.get("/proyectos").text
+
+
+def test_varias_entregas_el_proyecto_sigue_a_la_siguiente(admin, db):
+    u = _u(db, "jmartinez@onecore.mx")
+    p = pj.crear(db, u, "Portal de autoservicio")
+    p.etapa = "implementacion"
+    e1 = Entrega(proyecto_id=p.id, nombre="Fase 1", version="1.0", alcance="Login", etapa="implementacion", sprints=[],
+                 qa={}, vobo={}, vobo_historial=[], implementacion={"fecha_real": hoy().isoformat(), "version": "1.0", "validacion": "ok"})
+    e2 = Entrega(proyecto_id=p.id, nombre="Fase 2", version="", alcance="", etapa="desarrollo", sprints=[], qa={}, vobo={},
+                 vobo_historial=[], implementacion={})
+    db.add_all([e1, e2])
+    db.commit()
+    db.refresh(p)
+    for pt in pj.plantilla(db, "implementacion>cerrado"):
+        pj.marcar_punto(db, u, p, pt, vinculo="https://x", entrega=e1)
+    assert pj.avanzar(db, u, p) == "desarrollo"  # la Fase 2 comprometida sigue: el proyecto no se cierra
+    assert e1.etapa == "implementada" and pj.entrega_actual(p).id == e2.id and p.cerrado_en is None
+
+
+def test_convertir_ticket_sin_duplicar_vincular_y_wip(admin, db):
+    _acceso(db, "jmartinez@onecore.mx")
+    t = _ticket(db, asignado_id=_u(db, "jmartinez@onecore.mx").id)
+    admin.post(f"/tickets/{t.id}/convertir-proyecto", data={"trabajo_migrado": "true"})
+    admin.post(f"/tickets/{t.id}/convertir-proyecto", data={"trabajo_migrado": "true"})  # repetir no duplica
+    db.expire_all()
+    ps = db.scalars(select(Proyecto)).all()
+    assert len(ps) == 1 and ps[0].nombre == t.titulo and "ZIP" in ps[0].objetivo
+    t = db.get(Ticket, t.id)
+    assert t.proyecto_rel == "origen" and t.trabajo_migrado and not pj.en_wip(t)  # su trabajo pasó a tareas
+    t2 = _ticket(db, "Error al generar el ZIP", asignado_id=_u(db, "jmartinez@onecore.mx").id)
+    admin.post(f"/tickets/{t2.id}/vincular-proyecto", data={"proyecto_id": ps[0].id})
+    db.expire_all()
+    t2 = db.get(Ticket, t2.id)
+    assert t2.proyecto_rel == "vinculado" and pj.en_wip(t2)  # vinculado y activo: sí cuenta en el WIP
+    html = admin.get(f"/tickets/{t2.id}").text
+    assert f"PR-{ps[0].id}" in html and "Vinculado al proyecto" in html
+    assert "Dio origen al proyecto" in admin.get(f"/tickets/{t.id}").text
+    assert f"PR-{ps[0].id}" in admin.get("/tickets-tablero").text  # chip en la tarjeta del tablero
+    sem = pj.semana(db)
+    col = next(c for c in sem["columnas"] if c["u"].email == "jmartinez@onecore.mx")
+    assert col["wip_tickets"] == 1  # el origen migrado no cuenta
+
+
+def test_semana_demorados_hoy_y_planear(admin, db):
+    _acceso(db, "jmartinez@onecore.mx")
+    yo = _u(db, "jmartinez@onecore.mx")
+    d = hoy()
+    vencido = _ticket(db, "Ticket vencido", asignado_id=yo.id, fecha_entrega=d - timedelta(days=3))
+    vence_hoy = _ticket(db, "Vence hoy", asignado_id=yo.id, fecha_entrega=d)
+    p = pj.crear(db, yo, "Proyecto X")
+    ta = Tarea(proyecto_id=p.id, titulo="Tarea acordada ayer", estado="en_curso", asignado_id=yo.id, creado_por=yo.id,
+               descripcion="", bloqueo="")
+    db.add(ta)
+    db.flush()
+    db.add(PlanDiario(fecha=d - timedelta(days=1), tipo="tarea", item_id=ta.id, ingeniero_id=yo.id, acordado_por=yo.id,
+                      avance_esperado="", nota=""))
+    db.add(PlanDiario(fecha=d - timedelta(days=1), tipo="ticket", item_id=vencido.id, ingeniero_id=yo.id, acordado_por=yo.id,
+                      avance_esperado="", nota=""))
+    db.commit()
+    admin.post("/proyectos-semana/planear", data={"tipo": "ticket", "item_id": vencido.id})  # se atiende hoy
+    db.expire_all()
+    s = pj.semana(db, d)
+    col = next(c for c in s["columnas"] if c["u"].id == yo.id)
+    dem = {c["ref"]: c for c in col["demorados"]}
+    assert set(dem[f"ONE-{vencido.id}"]["etiquetas"]) == {"Entrega vencida", "Pendiente de la daily", "Se atiende hoy"}
+    assert dem[f"TA-{ta.id}"]["etiquetas"] == ["Pendiente de la daily"]  # quedó sin completar después del día acordado
+    assert col["plan_hoy_n"] == 1 and col["vence_sin_plan"] == 1
+    assert any(c["ref"] == f"ONE-{vence_hoy.id}" and c["vence_hoy_sin_plan"] for c in col["semana"])
+    # replanear conserva el registro del compromiso incumplido
+    pls = db.scalars(select(PlanDiario).where(PlanDiario.item_id == vencido.id, PlanDiario.tipo == "ticket").order_by(PlanDiario.fecha)).all()
+    assert [x.estado for x in pls] == ["incumplido", "pendiente"]
+    html = admin.get("/proyectos-semana").text
+    assert "Vence hoy · sin plan" in html and "Se atiende hoy" in html and "Pendiente de la daily" in html
+    assert admin.get("/proyectos-tareas").status_code == 200 and admin.get("/proyectos-informe").status_code == 200
+
+
+def test_daily_guardia_projects_descarta_referencias_inventadas_y_confirma(admin, db, fake):
+    _acceso(db, "jmartinez@onecore.mx")
+    yo = _u(db, "jmartinez@onecore.mx")
+    t = _ticket(db, "Falla al timbrar", asignado_id=yo.id, fecha_entrega=hoy())
+    fake.respuestas = [{"resumen": "Hoy vence ONE-%d." % t.id,
+                        "vencimientos": [{"ref": f"ONE-{t.id}", "texto": "vence hoy"}, {"ref": "ONE-99999", "texto": "inventado"}],
+                        "prioridades": [{"ref": f"ONE-{t.id}", "por_que": "vence hoy y bloquea la operación"}],
+                        "plan_hoy": [{"ref": f"ONE-{t.id}", "ingeniero_id": yo.id, "avance_esperado": ""},
+                                     {"ref": "TA-777", "ingeniero_id": yo.id}],
+                        "redistribuir": [{"ref": f"ONE-{t.id}", "de_id": yo.id, "a_id": 99999, "sustento": "x"}]}]
+    admin.post("/proyectos-daily/preparar")
+    dl = db.scalar(select(Daily))
+    db.refresh(dl)
+    assert dl.estado == "borrador" and "GuardIA Projects" in (fake.systems[-1] or "")
+    d = dl.diagnostico
+    assert [x["ref"] for x in d["vencimientos"]] == [f"ONE-{t.id}"]  # lo inventado se descarta
+    assert len(d["plan_hoy"]) == 1 and d["redistribuir"] == []
+    html = admin.get(f"/proyectos-daily?did={dl.id}").text
+    assert f'href="/tickets/{t.id}"' in html and "Plan de hoy" in html
+    admin.post(f"/proyectos-daily/{dl.id}/confirmar", data={"filas": ["1"], "ok_1": "1", "item_1": f"ticket:{t.id}",
+                                                            "ing_1": yo.id, "avance_1": "Diagnóstico listo"})
+    db.expire_all()
+    pl = db.scalar(select(PlanDiario))
+    assert pl.fecha == hoy() and pl.daily_id == dl.id and pl.avance_esperado == "Diagnóstico listo"
+    assert db.get(Daily, dl.id).estado == "confirmada"
+
+
+def test_permisos_y_pantallas(admin, manuel, db):
+    assert manuel.get("/proyectos").status_code == 403  # se otorga por persona
+    _acceso(db, "mcoronado@onecore.mx")
+    for url in ("/proyectos", "/proyectos-tareas", "/proyectos-semana", "/proyectos-daily", "/proyectos-informe"):
+        assert manuel.get(url).status_code == 200, url
+    assert admin.get("/proyectos-config").status_code == 200
+    assert db.scalar(select(ChecklistPunto.id).limit(1))  # plantilla inicial

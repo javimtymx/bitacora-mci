@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "_ui.html" import icon, avatar with context %}
+{% block title %}Tareas y soporte{% endblock %}
+{% block content %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small"><a href="/proyectos">Proyectos</a> · Guard<span class="gia">IA</span> Projects</span><h1>Tareas y soporte</h1></div>
+  <div class="row"><a class="btn soft" href="/proyectos-semana">Semana del equipo</a><a class="btn soft" href="/tickets-tablero">Tablero de tickets</a></div>
+</div>
+<form method="get" class="pj-filtros">
+  <select class="input" name="proyecto" onchange="this.form.sprint.value='';this.form.submit()" aria-label="Proyecto"><option value="">Todos los proyectos</option>{% for p in proyectos %}<option value="{{ p.id }}" {{ 'selected' if f.proyecto == p.id|string }}>PR-{{ p.id }} · {{ p.nombre|truncate(50) }}</option>{% endfor %}</select>
+  <select class="input" name="sprint" onchange="this.form.submit()" aria-label="Sprint" {{ 'disabled' if not sprints }}><option value="">{{ 'Todos los sprints' if sprints else 'Elige un proyecto para filtrar por sprint' }}</option>{% for s in sprints %}<option value="{{ s.id }}" {{ 'selected' if f.sprint == s.id|string }}>{{ s.nombre }}{{ ' (activo)' if s.estado == 'activo' }}</option>{% endfor %}</select>
+  <select class="input" name="persona" onchange="this.form.submit()" aria-label="Ingeniero"><option value="">Todo el equipo</option>{% for g in gente %}<option value="{{ g.id }}" {{ 'selected' if f.persona == g.id|string }}>{{ g.nombre }}</option>{% endfor %}</select>
+  <input type="hidden" name="soporte" value="{{ 'false' if not f.soporte else 'true' }}">
+  <a class="btn sm ghost" href="?{{ [('proyecto', f.proyecto), ('sprint', f.sprint), ('persona', f.persona), ('soporte', 'false' if f.soporte else 'true')]|urlencode }}">{{ 'Ocultar' if f.soporte else 'Mostrar' }} carril de soporte</a>
+  <span class="muted small">Arrastra tareas entre columnas. Los tickets se mueven en su tablero (su estado se refleja aquí). Se muestra lo hecho en los últimos 14 días.</span>
+</form>
+<div class="pj-carriles" id="tt-kan">
+  <div class="pj-cab"><span></span>{% for k, t in columnas %}<b>{{ t }}</b>{% endfor %}</div>
+  <div class="pj-carril"><div class="pj-carril-t"><b>Tareas de proyectos</b><span class="muted small">{{ tareas|length }}</span></div>
+    {% for k, t in columnas %}<div class="kcolum" data-estado="{{ k }}" data-carril="tarea" aria-label="Tareas · {{ t }}">{% for x in tareas if x.estado == k %}{% include "_tarea_card.html" %}{% endfor %}</div>{% endfor %}</div>
+  {% if f.soporte %}<div class="pj-carril"><div class="pj-carril-t"><b>Tickets de soporte</b><span class="muted small">{{ tickets|length }}</span></div>
+    {% for k, t in columnas %}<div class="kcolum" data-estado="{{ k }}" data-carril="ticket" aria-label="Tickets · {{ t }}">{% for t in tickets if columna_ticket.get(t.estado) == k %}{% include "_ticket_card_pj.html" %}{% endfor %}</div>{% endfor %}</div>{% endif %}
+</div>
+<div class="pj-aviso" id="pj-aviso" role="alert" hidden></div>
+{% endblock %}
+{% block modals %}<script src="/static/js/proyectos.js?v=1" defer></script>{% endblock %}

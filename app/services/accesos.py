@@ -24,10 +24,11 @@ class Menu:
     rol_min: str  # colaborador | lider | direccion
     rutas: tuple[str, ...]
     opt_in: bool = False  # solo lo ve quien lo tiene otorgado (además de los administradores)
+    padre: str = ""  # el acceso es el del menú padre (un solo permiso para varias pantallas)
 
 
 GRUPOS = (("tablero", "Tablero", "home"), ("ejecucion", "Ejecución", "check"), ("ia", "GuardIA", "ia"),
-          ("clientes", "Clientes", "briefcase"), ("innovacion", "Innovación", "idea"), ("soporte", "Soporte", "ticket"), ("datos", "Datos", "chart"))
+          ("clientes", "Clientes", "briefcase"), ("innovacion", "Innovación", "idea"), ("proyectos", "Proyectos", "target"), ("soporte", "Soporte", "ticket"), ("datos", "Datos", "chart"))
 
 MENUS = (
     Menu("inicio", "tablero", "Tablero", "Resultado del mes y seguimiento semanal", "/", "colaborador", ("/kardex",)),
@@ -50,6 +51,16 @@ MENUS = (
     Menu("ideas", "innovacion", "Ideas", "Propuestas del equipo", "/ideas", "colaborador", ("/ideas", "/api/ia/idea")),
     Menu("circulo", "innovacion", "Círculo de innovación", "Iniciativas y votación", "/circulo", "colaborador",
          ("/circulo", "/estrategias")),
+    Menu("proyectos", "proyectos", "Proyectos", "Kanban de proyectos, entregas y checklist", "/proyectos", "colaborador",
+         ("/proyectos",), opt_in=True),
+    Menu("proyectos-tareas", "proyectos", "Tareas y soporte", "Kanban de tareas de proyectos y tickets", "/proyectos-tareas",
+         "colaborador", ("/proyectos-tareas",), padre="proyectos"),
+    Menu("proyectos-semana", "proyectos", "Semana del equipo", "Carga por ingeniero: demorados, hoy y esta semana",
+         "/proyectos-semana", "colaborador", ("/proyectos-semana",), padre="proyectos"),
+    Menu("proyectos-daily", "proyectos", "Daily", "GuardIA Projects prepara la daily", "/proyectos-daily", "colaborador",
+         ("/proyectos-daily",), padre="proyectos"),
+    Menu("proyectos-informe", "proyectos", "Informe de progreso", "Etapas, entregas, demoras y carga", "/proyectos-informe",
+         "colaborador", ("/proyectos-informe",), padre="proyectos"),
     Menu("tickets", "soporte", "Tickets", "Levantar un ticket y ver los míos", "/tickets", "colaborador",
          ("/tickets", "/api/tickets", "/anexos-ticket")),
     Menu("tickets-triage", "soporte", "Triage", "Prioridad y responsable de lo nuevo", "/tickets-triage", "colaborador",
@@ -62,6 +73,8 @@ MENUS = (
          "/tickets-informe", "direccion", ("/tickets-informe",), opt_in=True),
     Menu("tickets-pagos", "soporte", "Pagos a ingenieros", "Registrar pagos con comprobante", "/tickets-pagos",
          "direccion", ("/tickets-pagos",), opt_in=True),
+    Menu("proyectos-config", "configurar", "Checklist de proyectos", "Puntos y evidencias para avanzar de etapa",
+         "/proyectos-config", "direccion", ("/proyectos-config",)),
     Menu("tickets-config", "configurar", "Configurar GuardIA Ticket", "Qué pide GuardIA, catálogo y reglas", "/tickets-config",
          "colaborador", ("/tickets-config",), opt_in=True),
     Menu("indicadores", "datos", "Indicadores", "Kárdex y captura semanal", "/indicadores", "colaborador", ("/indicadores",)),
@@ -97,6 +110,8 @@ def puede(u, clave: str) -> bool:
     m = POR_CLAVE.get(clave)
     if m is None or u is None:
         return u is not None
+    if m.padre:
+        return puede(u, m.padre)
     if u.rol == "admin":
         return True
     if m.opt_in:  # se otorga a cada persona; si el menú pide un rol (p. ej. Dirección), ese rol lo ve sin otorgarlo

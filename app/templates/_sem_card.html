@@ -1,0 +1,13 @@
+{% set x = c.x %}
+<div class="sm-card {{ 'tk' if c.tipo == 'ticket' else 'ta' }} {{ 'vhsp' if c.vence_hoy_sin_plan }}">
+  <a href="{{ c.url }}" class="pj-link" {% if c.tipo == 'ticket' %}data-pantalla="{{ c.ref }}"{% endif %}><span class="fol">{{ c.ref }} · {{ 'Ticket' if c.tipo == 'ticket' else 'Tarea' }}</span><b>{{ x.titulo|truncate(70) }}</b></a>
+  {% if c.etiquetas or c.vence_hoy_sin_plan %}<span class="row" style="gap:4px">{% for e in c.etiquetas %}<span class="tag {{ 'g' if e == 'Se atiende hoy' else 'r' }}">{{ e }}</span>{% endfor %}{% if c.vence_hoy_sin_plan %}<span class="tag o">Vence hoy · sin plan</span>{% endif %}</span>{% endif %}
+  {% if c.proyecto %}<span class="small muted">PR-{{ c.proyecto.id }} {{ c.proyecto.nombre|truncate(32) }}{% if c.tipo == 'tarea' and x.sprint %} · {{ x.sprint.nombre }}{% endif %}</span>{% endif %}
+  <span class="small">{{ 'Entrega ' ~ x.fecha_entrega.strftime('%d/%m') if x.fecha_entrega else 'Sin fecha de entrega' }}{% if c.horas %} · {{ c.horas|round(1) }} h{% endif %}{% if c.plan_sem and not c.plan_hoy %} · <span class="pj-dia">planeado {{ ['lun','mar','mié','jue','vie','sáb','dom'][c.plan_sem.fecha.weekday()] }} {{ c.plan_sem.fecha.strftime('%d') }}</span>{% endif %}</span>
+  {% if c.plan_hoy and c.plan_hoy.avance_esperado %}<span class="small"><b>Avance esperado hoy:</b> {{ c.plan_hoy.avance_esperado }}</span>{% endif %}
+  {% if c.incumplidos %}<span class="small muted">Acordado antes: {% for i in c.incumplidos %}{{ i.fecha.strftime('%d/%m') }}{{ ', ' if not loop.last }}{% endfor %} (no se cumplió)</span>{% endif %}
+  {% if c.bloqueo %}<span class="small" style="color:var(--r-fg)">Bloqueo: {{ c.bloqueo|truncate(60) }}</span>{% endif %}
+  {% if puede and not c.plan_hoy %}<details class="sm-plan"><summary>{{ icon('cal', 13) }}Planear para hoy</summary>
+    <form method="post" action="/proyectos-semana/planear" class="col" style="gap:6px"><input type="hidden" name="tipo" value="{{ c.tipo }}"><input type="hidden" name="item_id" value="{{ x.id }}"><input type="hidden" name="fecha" value="{{ s.dia }}">
+      <input class="input" name="avance" placeholder="Avance esperado hoy (opcional, para trabajo de varios días)"><button class="btn sm dark">Planear para hoy</button></form></details>{% endif %}
+</div>

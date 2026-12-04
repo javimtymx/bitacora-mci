@@ -76,6 +76,9 @@ class Usuario(Base):
     # puede cerrar o regresar a «En curso» tickets en revisión de otros (además de quien lo levantó); lo da Dirección
     revisa_tickets: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     horas_dia: Mapped[float | None] = mapped_column(Numeric(4, 1))  # horas al día para tickets; vacío = 4
+    foto: Mapped[str | None] = mapped_column(String(300))  # ruta en el almacén; sin foto se muestran sus iniciales
+    es_ingeniero: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # vista semanal y daily
+    autoriza_vobo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # VoBo de proyectos
     area_ticket: Mapped[str | None] = mapped_column(String(40))  # clave del catálogo «área del usuario» (ticket_opciones)
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     ultimo_acceso: Mapped[datetime | None] = mapped_column(DateTime)
@@ -1190,8 +1193,13 @@ class Ticket(Base):
     orden_cola: Mapped[int | None] = mapped_column(Integer)  # orden manual en la cola del ingeniero (pantalla de cargas)
     inicio_plan: Mapped[date | None] = mapped_column(Date)    # «no antes de»: día mínimo en que empieza
     area: Mapped[str | None] = mapped_column(String(40))  # área de quien lo levantó, fija al levantarlo
+    # proyecto: «vinculado» (trabajo que acompaña al proyecto) u «origen» (el ticket que se convirtió en proyecto)
+    proyecto_id: Mapped[int | None] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    proyecto_rel: Mapped[str | None] = mapped_column(String(10))
+    trabajo_migrado: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # sale del WIP
 
     autor: Mapped[Usuario] = relationship(foreign_keys=[creado_por])
+    proyecto: Mapped["Proyecto | None"] = relationship(foreign_keys=[proyecto_id])
     asignado: Mapped[Usuario | None] = relationship(foreign_keys=[asignado_id])
     anexos: Mapped[list["TicketAnexo"]] = relationship(back_populates="ticket", order_by="TicketAnexo.id")
     comentarios: Mapped[list["TicketComentario"]] = relationship(back_populates="ticket", order_by="TicketComentario.id")
@@ -1351,3 +1359,198 @@ class TicketDiagnostico(Base):
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
     autor: Mapped[Usuario | None] = relationship()
+
+
+# ======================================================================== Proyectos de software (GuardIA Projects)
+
+PROYECTO_ETAPAS = {"backlog": "Backlog", "planeacion": "Planeación", "desarrollo": "Desarrollo", "qa": "QA",
+                   "vobo": "VoBo de Operaciones", "implementacion": "Implementación", "cerrado": "Cerrado"}
+ENTREGA_ETAPAS = ("desarrollo", "qa", "vobo", "implementacion", "implementada")
+TAREA_ESTADOS = {"backlog": "Backlog", "por_hacer": "Por hacer", "en_curso": "En curso", "revision": "En revisión",
+                 "hecho": "Hecho"}
+
+
+class Proyecto(Base):
+    __tablename__ = "proyectos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(200))
+    objetivo: Mapped[str] = mapped_column(Text, default="")
+    area_solicitante: Mapped[str] = mapped_column(String(80), default="")
+    alcance: Mapped[str] = mapped_column(Text, default="")
+    criterios: Mapped[str] = mapped_column(Text, default="")  # criterios de aceptación
+    responsable_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    etapa: Mapped[str] = mapped_column(String(20), default="backlog", index=True)
+    fecha_inicio: Mapped[date | None] = mapped_column(Date)
+    fecha_objetivo: Mapped[date | None] = mapped_column(Date)
+    fecha_objetivo_original: Mapped[date | None] = mapped_column(Date)
+    firmantes: Mapped[list] = mapped_column(JSON, default=list)  # firmas requeridas en el VoBo: [{"nombre","rol"}]
+    ticket_origen_id: Mapped[int | None] = mapped_column(Integer, unique=True)  # ticket que lo originó; evita duplicar
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    actualizado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    cerrado_en: Mapped[datetime | None] = mapped_column(DateTime)
+
+    responsable: Mapped[Usuario | None] = relationship(foreign_keys=[responsable_id])
+    autor: Mapped[Usuario] = relationship(foreign_keys=[creado_por])
+    sprints: Mapped[list["Sprint"]] = relationship(back_populates="proyecto", order_by="Sprint.inicio")
+    entregas: Mapped[list["Entrega"]] = relationship(back_populates="proyecto", order_by="Entrega.id")
+    tareas: Mapped[list["Tarea"]] = relationship(back_populates="proyecto", order_by="Tarea.id")
+
+
+class Sprint(Base):
+    __tablename__ = "proyecto_sprints"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    objetivo: Mapped[str] = mapped_column(Text, default="")
+    inicio: Mapped[date] = mapped_column(Date)
+    fin: Mapped[date] = mapped_column(Date)
+    estado: Mapped[str] = mapped_column(String(12), default="planeado")  # planeado | activo | cerrado
+    cierre: Mapped[dict] = mapped_column(JSON, default=dict)  # foto al cerrar: tareas hechas y pendientes, para QA
+    cerrado_en: Mapped[datetime | None] = mapped_column(DateTime)
+
+    proyecto: Mapped[Proyecto] = relationship(back_populates="sprints")
+
+
+class Entrega(Base):
+    """Una entrega a producción: puede reunir trabajo de uno o varios sprints; tiene su propio QA, VoBo e implementación."""
+    __tablename__ = "proyecto_entregas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    version: Mapped[str] = mapped_column(String(60), default="")
+    alcance: Mapped[str] = mapped_column(Text, default="")
+    sprints: Mapped[list] = mapped_column(JSON, default=list)  # ids de sprint
+    etapa: Mapped[str] = mapped_column(String(20), default="desarrollo")
+    comprometida: Mapped[bool] = mapped_column(Boolean, default=True)
+    fecha_prevista: Mapped[date | None] = mapped_column(Date)
+    qa: Mapped[dict] = mapped_column(JSON, default=dict)  # casos, resultados, defectos pendientes
+    vobo: Mapped[dict] = mapped_column(JSON, default=dict)  # vigente: documento, firmas, versión y alcance aprobados
+    vobo_historial: Mapped[list] = mapped_column(JSON, default=list)
+    implementacion: Mapped[dict] = mapped_column(JSON, default=dict)  # fecha real, versión, validación
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    implementada_en: Mapped[datetime | None] = mapped_column(DateTime)
+
+    proyecto: Mapped[Proyecto] = relationship(back_populates="entregas")
+
+
+class Tarea(Base):
+    __tablename__ = "proyecto_tareas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    sprint_id: Mapped[int | None] = mapped_column(ForeignKey("proyecto_sprints.id"), index=True)
+    entrega_id: Mapped[int | None] = mapped_column(ForeignKey("proyecto_entregas.id"))
+    titulo: Mapped[str] = mapped_column(String(250))
+    descripcion: Mapped[str] = mapped_column(Text, default="")
+    estado: Mapped[str] = mapped_column(String(12), default="backlog", index=True)
+    asignado_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    fecha_entrega: Mapped[date | None] = mapped_column(Date)
+    horas: Mapped[float | None] = mapped_column(Numeric(8, 2))
+    bloqueo: Mapped[str] = mapped_column(Text, default="")  # motivo; vacío = sin bloqueo
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    actualizado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    hecho_en: Mapped[datetime | None] = mapped_column(DateTime)
+
+    proyecto: Mapped[Proyecto] = relationship(back_populates="tareas")
+    sprint: Mapped[Sprint | None] = relationship()
+    asignado: Mapped[Usuario | None] = relationship(foreign_keys=[asignado_id])
+
+
+class ChecklistPunto(Base):
+    """Plantilla del checklist de salida por transición, ajustable por OneCore."""
+    __tablename__ = "proyecto_checklist"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transicion: Mapped[str] = mapped_column(String(40), index=True)  # «backlog>planeacion», …, «implementacion>cerrado»
+    texto: Mapped[str] = mapped_column(String(300))
+    ayuda: Mapped[str] = mapped_column(Text, default="")
+    obligatorio: Mapped[bool] = mapped_column(Boolean, default=True)
+    evidencia: Mapped[bool] = mapped_column(Boolean, default=False)  # exige anexo o vínculo
+    orden: Mapped[int] = mapped_column(Integer, default=0)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ChecklistRegistro(Base):
+    """Quién, cuándo y con qué evidencia completó un punto. Al regresar de etapa deja de estar vigente (historial)."""
+    __tablename__ = "proyecto_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    entrega_id: Mapped[int | None] = mapped_column(ForeignKey("proyecto_entregas.id"), index=True)
+    punto_id: Mapped[int] = mapped_column(ForeignKey("proyecto_checklist.id"))
+    nota: Mapped[str] = mapped_column(Text, default="")
+    vinculo: Mapped[str] = mapped_column(String(500), default="")
+    anexos: Mapped[list] = mapped_column(JSON, default=list)  # ids de ProyectoAnexo
+    vigente: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    en: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    punto: Mapped[ChecklistPunto] = relationship()
+    autor: Mapped[Usuario] = relationship()
+
+
+class ProyectoAnexo(Base):
+    __tablename__ = "proyecto_anexos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    entrega_id: Mapped[int | None] = mapped_column(ForeignKey("proyecto_entregas.id"))
+    tipo: Mapped[str] = mapped_column(String(20), default="evidencia")  # evidencia | plan | vobo | despliegue | qa
+    nombre: Mapped[str] = mapped_column(String(255))
+    ruta: Mapped[str] = mapped_column(String(300))
+    mime: Mapped[str] = mapped_column(String(120), default="")
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    subido_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    autor: Mapped[Usuario] = relationship()
+
+
+class ProyectoEvento(Base):
+    """Historial: avances y regresos de etapa, VoBo, cambios de fecha, vínculos de tickets, sprints."""
+    __tablename__ = "proyecto_eventos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyectos.id"), index=True)
+    entrega_id: Mapped[int | None] = mapped_column(ForeignKey("proyecto_entregas.id"))
+    tipo: Mapped[str] = mapped_column(String(20), index=True)  # avance | regreso | vobo | fecha | ticket | sprint | entrega | nota
+    de: Mapped[str] = mapped_column(String(40), default="")
+    a: Mapped[str] = mapped_column(String(40), default="")
+    motivo: Mapped[str] = mapped_column(Text, default="")
+    detalle: Mapped[dict] = mapped_column(JSON, default=dict)
+    por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    en: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    autor: Mapped[Usuario | None] = relationship()
+
+
+class PlanDiario(Base):
+    """Lo que se acordó atender un día en la daily (ticket o tarea). Replanear no borra el compromiso anterior."""
+    __tablename__ = "plan_diario"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[date] = mapped_column(Date, index=True)
+    tipo: Mapped[str] = mapped_column(String(8))  # ticket | tarea
+    item_id: Mapped[int] = mapped_column(Integer, index=True)
+    ingeniero_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    avance_esperado: Mapped[str] = mapped_column(Text, default="")  # para trabajo de varios días
+    estado: Mapped[str] = mapped_column(String(12), default="pendiente")  # pendiente | cumplido | incumplido | replaneado
+    daily_id: Mapped[int | None] = mapped_column(ForeignKey("dailies.id"))
+    acordado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    acordado_en: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    evaluado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    evaluado_en: Mapped[datetime | None] = mapped_column(DateTime)
+    nota: Mapped[str] = mapped_column(Text, default="")
+
+    ingeniero: Mapped[Usuario | None] = relationship(foreign_keys=[ingeniero_id])
+
+
+class Daily(Base):
+    """La daily de Sistemas y Operaciones: el diagnóstico que prepara GuardIA Projects y los acuerdos confirmados."""
+    __tablename__ = "dailies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[date] = mapped_column(Date, index=True)
+    estado: Mapped[str] = mapped_column(String(12), default="generando")  # generando | borrador | confirmada | error
+    datos: Mapped[dict] = mapped_column(JSON, default=dict)  # la foto de los datos que vio la IA (para sustentar)
+    diagnostico: Mapped[dict] = mapped_column(JSON, default=dict)
+    modelo: Mapped[str] = mapped_column(String(60), default="")
+    generado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    confirmado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    confirmado_en: Mapped[datetime | None] = mapped_column(DateTime)

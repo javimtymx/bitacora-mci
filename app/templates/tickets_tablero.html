@@ -35,6 +35,7 @@
       {% if clave == 'revision' %}{% set dr = dias_revision(t) %}<span class="small rev-quien"><b>Revisa: {{ t.autor.nombre if t.autor else '—' }}</b> · {{ 'hoy' if dr == 0 else 'hace %d día%s'|format(dr, '' if dr == 1 else 's') }}</span>{% endif %}
       {% if t.horas_modificadas %}<span class="tag o" style="align-self:flex-start" title="Original {{ t.horas_originales|float }} h">Horas modificadas · orig. {{ t.horas_originales|float|round(1) }} h</span>{% endif %}
       {% if t.validacion != 'completo' %}<span class="tag o" style="align-self:flex-start">{{ 'Sin validar por IA' if t.validacion == 'sin_ia' else 'Le faltan datos' }}</span>{% endif %}
+      {% if t.proyecto_id %}<a class="small pj-chip {{ 'origen' if t.proyecto_rel == 'origen' }}" href="/proyectos/{{ t.proyecto_id }}" title="{{ 'Dio origen al proyecto' if t.proyecto_rel == 'origen' else 'Vinculado al proyecto' }}" draggable="false">{{ '↳ Origen de ' if t.proyecto_rel == 'origen' else '' }}PR-{{ t.proyecto_id }} · {{ t.proyecto.nombre|truncate(34) }}</a>{% endif %}
       <div class="ft"><span class="row" style="gap:6px">{% if t.asignado %}<span class="av" title="{{ t.asignado.nombre }}">{{ t.asignado.nombre.split()|map('first')|join('')|upper|truncate(2, True, '') }}</span>{% endif %}
         {% if t.anexos %}<span class="muted" title="Anexos">{{ icon('clip', 13) }}{{ t.anexos|length }}</span>{% endif %}</span>
         {% if v[0] %}<span class="sla {{ v[1] }}">{{ v[0] }}</span>{% endif %}</div>

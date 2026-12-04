@@ -1,0 +1,12 @@
+{# tarjeta de TICKET de soporte en las vistas de proyectos #}
+<div class="tkc pj-ticket" data-tipo="ticket" data-id="{{ t.id }}" data-estado="{{ t.estado }}">
+  <a href="/tickets/{{ t.id }}" class="pj-link" data-pantalla="ONE-{{ t.id }}">
+    <span class="row between" style="gap:6px"><span class="fol">ONE-{{ t.id }} · Ticket</span>{% if t.prioridad %}<span class="prio {{ t.prioridad }}">{{ t.prioridad }}</span>{% endif %}</span>
+    <b>{{ t.titulo }}</b></a>
+  <span class="small muted">{{ estados_ticket.get(t.estado, t.estado) }}{% if t.proyecto %} · <a href="/proyectos/{{ t.proyecto_id }}">PR-{{ t.proyecto_id }} {{ t.proyecto.nombre|truncate(30) }}</a>{% endif %}</span>
+  {% if t.estado == 'info' %}<span class="tag r" style="align-self:flex-start">Bloqueado: esperando información</span>{% endif %}
+  {% if t.fecha_entrega %}{% set _v = t.estado != 'cerrado' and t.fecha_entrega < hoy_ %}<span class="small {{ 'tarde' if _v }}"><b>{{ 'Vencida · ' if _v }}Entrega {{ t.fecha_entrega.strftime('%d/%m') }}</b></span>{% endif %}
+  {% set _pl = planes.get(('ticket', t.id)) if planes is defined else none %}{% if _pl %}<span class="small pj-dia">Atención: {{ 'hoy' if _pl.fecha == hoy_ else _pl.fecha.strftime('%d/%m') }}</span>{% endif %}
+  <div class="ft"><span class="row" style="gap:6px">{{ avatar(t.asignado, 22) }}<span class="small">{{ t.asignado.nombre if t.asignado else 'Sin asignar' }}</span></span>
+    {% if t.estado != 'cerrado' and not _pl %}<form method="post" action="/proyectos-semana/planear"><input type="hidden" name="tipo" value="ticket"><input type="hidden" name="item_id" value="{{ t.id }}"><button class="btn sm ghost" style="padding:2px 8px;min-height:26px" title="Planear para hoy">{{ icon('cal', 13) }}Hoy</button></form>{% endif %}</div>
+</div>

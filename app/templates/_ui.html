@@ -82,3 +82,10 @@
 {% macro veredicto_tag(v) -%}
 {%- if v == 'ganando' -%}<span class="tag g">Ganando</span>{%- elif v == 'perdiendo' -%}<span class="tag r">Perdiendo</span>{%- else -%}<span class="tag o">En riesgo</span>{%- endif -%}
 {%- endmacro %}
+
+{% macro avatar(x, tam=28) -%}
+{%- if x -%}{%- set ini = x.nombre.split()|map('first')|join('')|upper|truncate(2, True, '') -%}
+{%- if x.foto -%}<img class="pav" src="/usuarios/{{ x.id }}/foto" alt="" title="{{ x.nombre }}" style="width:{{ tam }}px;height:{{ tam }}px" loading="lazy">
+{%- else -%}<span class="pav ini c{{ x.id % 6 }}" title="{{ x.nombre }}" style="width:{{ tam }}px;height:{{ tam }}px;font-size:{{ (tam * 0.38)|int }}px">{{ ini }}</span>{%- endif -%}
+{%- endif -%}
+{%- endmacro %}

@@ -236,7 +236,9 @@ def votar(cid: int, request: Request, iniciativa_id: int = Form(...), puntos: in
 
 
 @router.post("/{cid}/cerrar-votacion")
-def cerrar_votacion(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
+def cerrar_votacion(cid: int, request: Request, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    if u.rol != "admin":
+        raise HTTPException(403, "Solo el administrador puede cerrar la votación.")
     c = _circulo(db, cid)
     if c.estado != "votacion":
         raise HTTPException(400)

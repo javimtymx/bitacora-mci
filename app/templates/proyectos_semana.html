@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% from "_ui.html" import icon, avatar with context %}
+{% block title %}Semana del equipo{% endblock %}
+{% block content %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small"><a href="/proyectos">Proyectos</a> · Guard<span class="gia">IA</span> Projects</span><h1>Semana del equipo</h1>
+    <span class="muted small">{{ ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'][s.dia.weekday()]|capitalize }} {{ s.dia.strftime('%d/%m/%Y') }} · semana del {{ s.lunes.strftime('%d/%m') }} al {{ s.viernes.strftime('%d/%m') }}. El WIP es informativo: no limita asignar más trabajo.</span></div>
+  <div class="row"><a class="btn soft" href="/proyectos-tareas">Tareas y soporte</a><a class="btn yellow" href="/proyectos-daily">{{ icon('ia', 16) }}Preparar daily</a></div>
+</div>
+{% if not s.columnas %}<div class="card pad"><p class="muted" style="margin:0">No hay ingenieros marcados. En Configurar › Usuarios marca «Es ingeniero de Sistemas» a quien deba aparecer aquí.</p></div>{% endif %}
+<div class="sm-grid" style="--n:{{ s.columnas|length }}">
+  <div class="sm-lbl"></div>
+  {% for c in s.columnas %}<div class="sm-head">
+    <div class="row" style="gap:10px;flex-wrap:nowrap">{{ avatar(c.u, 44) }}<div class="col" style="gap:2px"><b>{{ c.u.nombre }}</b><span class="small muted">{{ c.capacidad_hoy|round(1) }} h/día</span></div></div>
+    <div class="sm-cnt"><span title="Tickets activos">{{ icon('ticket', 13) }}<b>{{ c.wip_tickets }}</b> tickets</span><span title="Tareas de proyecto activas">{{ icon('check', 13) }}<b>{{ c.wip_tareas }}</b> tareas</span></div>
+    <div class="sm-cnt small"><span>WIP <b>{{ c.wip }}</b></span><span>Hoy <b>{{ c.plan_hoy_n }}</b></span><span>Semana <b>{{ c.semana|length }}</b></span><span class="{{ 'tarde' if c.demorados }}">Demorados <b>{{ c.demorados|length }}</b></span></div>
+    {% if c.horas_hoy %}<div class="small">Planeado hoy: <b>{{ c.horas_hoy|round(1) }} h</b> de {{ c.capacidad_hoy|round(1) }} h{% if c.horas_hoy > c.capacidad_hoy %} <span class="tag r">sobrecargado</span>{% elif c.horas_hoy < c.capacidad_hoy / 2 %} <span class="tag n">poca carga</span>{% endif %}</div>{% endif %}
+    {% if c.vence_sin_plan %}<span class="tag o">{{ c.vence_sin_plan }} vence hoy · sin plan</span>{% endif %}
+  </div>{% endfor %}
+  {% for fila, titulo, ayuda in [('demorados','Demorados','Entrega vencida o pendiente de la daily'),('hoy','Hoy','Acordado en la daily para hoy'),('semana','Esta semana','Planeado o que vence esta semana')] %}
+    <div class="sm-lbl"><b>{{ titulo }}</b><span class="small muted">{{ ayuda }}</span></div>
+    {% for c in s.columnas %}<div class="sm-cell {{ fila }}">{% for t in c[fila] %}{% set c = t %}{% include "_sem_card.html" %}{% else %}<span class="small muted">—</span>{% endfor %}</div>{% endfor %}
+  {% endfor %}
+  <div class="sm-lbl"><b>Otros en WIP</b><span class="small muted">Sin fecha o fuera de la semana</span></div>
+  {% for c in s.columnas %}<div class="sm-cell">{% if c.otros %}<details><summary class="small">{{ c.otros|length }} más</summary>{% for t in c.otros %}{% set c = t %}{% include "_sem_card.html" %}{% endfor %}</details>{% else %}<span class="small muted">—</span>{% endif %}</div>{% endfor %}
+</div>
+{% if s.sin_asignar %}<section class="card pad"><h2>Sin asignar a un ingeniero ({{ s.sin_asignar|length }})</h2><div class="sm-libres">{% for t in s.sin_asignar %}{% set c = t %}{% include "_sem_card.html" %}{% endfor %}</div></section>{% endif %}
+{% endblock %}

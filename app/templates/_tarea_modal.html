@@ -1,0 +1,19 @@
+<div class="overlay" id="tarea-{{ x.id }}"><form class="modal" method="post" action="/proyectos-tarea/{{ x.id }}" style="max-width:640px" role="dialog" aria-modal="true" aria-labelledby="t-ta{{ x.id }}">
+  <div class="mh"><h2 id="t-ta{{ x.id }}">TA-{{ x.id }} · Tarea</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <div class="field"><label>Título</label><input class="input" name="titulo" value="{{ x.titulo }}" required></div>
+    <div class="field"><label>Descripción</label><textarea class="input" name="descripcion" rows="3">{{ x.descripcion }}</textarea></div>
+    <div class="grid2" style="gap:10px">
+      <div class="field"><label>Estado</label><select class="input" name="estado">{% for k, t in [('backlog','Backlog'),('por_hacer','Por hacer'),('en_curso','En curso'),('revision','En revisión'),('hecho','Hecho')] %}<option value="{{ k }}" {{ 'selected' if x.estado == k }}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Responsable</label><select class="input" name="asignado_id"><option value="">Sin asignar</option>{% for g in ingenieros or gente %}<option value="{{ g.id }}" {{ 'selected' if x.asignado_id == g.id }}>{{ g.nombre }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Sprint</label><select class="input" name="sprint_id"><option value="">Sin sprint</option>{% for s in p.sprints %}<option value="{{ s.id }}" {{ 'selected' if x.sprint_id == s.id }}>{{ s.nombre }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Entrega (si no va por sprint)</label><select class="input" name="entrega_id"><option value="">—</option>{% for e in p.entregas %}<option value="{{ e.id }}" {{ 'selected' if x.entrega_id == e.id }}>{{ e.nombre }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Fecha de entrega</label><input class="input" type="date" name="fecha_entrega" value="{{ x.fecha_entrega or '' }}"></div>
+      <div class="field"><label>Horas estimadas</label><input class="input" name="horas" value="{{ x.horas|float if x.horas else '' }}"></div>
+    </div>
+    <div class="field"><label>Bloqueo (vacío = sin bloqueo)</label><input class="input" name="bloqueo" value="{{ x.bloqueo }}" placeholder="Ej. Esperando credenciales de VUCEM del cliente"></div>
+  </div>
+  <div class="mf" style="justify-content:space-between"><span class="row" style="gap:8px">
+    <button class="btn sm soft" type="submit" formaction="/proyectos-semana/planear" name="tipo" value="tarea" title="Lo agrega al plan de hoy de su responsable">{{ icon('cal', 14) }}Planear para hoy</button><input type="hidden" name="item_id" value="{{ x.id }}"></span>
+    <span class="row" style="gap:8px"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Guardar</button></span></div>
+</form></div>

@@ -1,0 +1,60 @@
+{% extends "base.html" %}{% from "_ui.html" import icon, avatar with context %}
+{% block title %}Daily · GuardIA Projects{% endblock %}
+{% block head %}{% if dl and dl.estado == 'generando' %}<meta http-equiv="refresh" content="6">{% endif %}{% endblock %}
+{% block content %}
+{% set R = (dl.datos or {}).get('refs', {}) if dl else {} %}{% set D = dl.diagnostico if dl else {} %}
+{% macro ref(r) -%}{%- set x = R.get(r) -%}{%- if x -%}<a class="dl-ref" href="{{ x.url }}" {% if x.tipo == 'ticket' %}data-pantalla="{{ r }}"{% endif %} title="{{ x.titulo }}">{{ r }}</a>{%- else -%}{{ r }}{%- endif -%}{%- endmacro %}
+{% macro nom(i) -%}{{ gente[i|int].nombre if (i|int) in gente else 'ingeniero ' ~ i }}{%- endmacro %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small"><a href="/proyectos">Proyectos</a> · Sistemas y Operaciones</span><h1>Daily · Guard<span class="gia">IA</span> Projects</h1>
+    <span class="muted small">GuardIA Projects prepara la agenda con los datos del sistema y propone; los responsables confirman los acuerdos al terminar la junta.</span></div>
+  <div class="row"><a class="btn soft" href="/proyectos-semana">Semana del equipo</a>
+    {% if puede %}<form method="post" action="/proyectos-daily/preparar"><button class="btn aibtn" {{ 'disabled' if dl and dl.estado == 'generando' }}>{{ icon('ia') }}{{ 'Preparar de nuevo' if dl else 'Preparar daily' }}</button></form>{% endif %}</div>
+</div>
+{% if not dl %}
+<div class="card pad"><h2>Aún no se prepara la daily de hoy</h2><p class="muted" style="margin:0">Con «Preparar daily», GuardIA Projects revisa tickets, tareas, acuerdos de la daily anterior, bloqueos, fechas, sprints y entregas en QA, VoBo o implementación, y arma la agenda: prioridades, decisiones, recomendaciones por ingeniero y un borrador del plan de hoy. Nada corre solo.</p></div>
+{% elif dl.estado == 'generando' %}
+<div class="cint"><span class="ic">{{ icon('ia') }}</span><span><b>GuardIA Projects está preparando la daily…</b> Toma alrededor de un minuto; esta página se actualiza sola.</span></div>
+{% elif dl.estado == 'error' %}
+<div class="card pad" style="border-color:#F3C2BF"><b style="color:var(--red)">No se pudo preparar.</b><span>{{ D.error }}</span></div>
+{% else %}
+<div class="row between"><span class="small muted">Daily del {{ dl.fecha.strftime('%d/%m/%Y') }} · preparada {{ hora_local(dl.creado) }}{% if dl.datos.solo_conteos %} · <b>sin horas estimadas: la carga se evalúa solo con conteos</b>{% endif %}</span>
+  {% if dl.estado == 'confirmada' %}<span class="tag g">Confirmada {{ hora_local(dl.confirmado_en) }}</span>{% else %}<span class="tag o">Borrador: falta confirmar acuerdos</span>{% endif %}</div>
+{% if D.resumen %}<div class="cint"><span class="ic">{{ icon('ia') }}</span><span>{{ D.resumen }}</span></div>{% endif %}
+<div class="grid2 dl-grid">
+  <section class="card pad"><h2>1 · Desde la daily anterior</h2>
+    {% if D.cumplidos %}<b class="small">Se cumplió</b><ul class="dl-l">{% for x in D.cumplidos %}<li>{{ icon('ok', 13) }} {{ ref(x.ref) }} {{ x.texto }}</li>{% endfor %}</ul>{% endif %}
+    {% if D.pendientes %}<b class="small">Quedó pendiente</b><ul class="dl-l">{% for x in D.pendientes %}<li>{{ icon('alert', 13) }} {{ ref(x.ref) }} {{ x.texto }}</li>{% endfor %}</ul>{% endif %}
+    {% if not D.cumplidos and not D.pendientes %}<span class="small muted">No hubo acuerdos que revisar.</span>{% endif %}</section>
+  <section class="card pad"><h2>2 · Vence y bloqueos</h2>
+    {% for x in D.vencimientos %}<div class="dl-i">{{ ref(x.ref) }} {{ x.texto }}</div>{% endfor %}
+    {% for x in D.bloqueos %}<div class="dl-i r">{{ icon('alert', 13) }} {{ ref(x.ref) }} {{ x.texto }}{% if x.afecta %} · <b>afecta {{ ref(x.afecta) }}</b>{% endif %}</div>{% endfor %}
+    {% if not D.vencimientos and not D.bloqueos %}<span class="small muted">Nada vence ni está bloqueado.</span>{% endif %}</section>
+  <section class="card pad"><h2>3 · Qué atender primero</h2>
+    <ol class="dl-l">{% for x in D.prioridades %}<li>{{ ref(x.ref) }} — {{ x.por_que }}</li>{% else %}<li class="muted">Sin prioridades propuestas.</li>{% endfor %}</ol></section>
+  <section class="card pad"><h2>4 · Decisiones y evidencia faltante</h2>
+    {% for x in D.decisiones %}<div class="dl-i"><span class="tag {{ 'o' if x.quien == 'Operaciones' else 'n' }}">{{ x.quien or 'Sistemas' }}</span> {{ x.texto }}{% for r in x.refs %} {{ ref(r) }}{% endfor %}</div>{% endfor %}
+    {% for x in D.evidencia_faltante %}<div class="dl-i">{{ icon('clip', 13) }} {{ ref(x.ref) }}: {{ x.falta }}</div>{% endfor %}
+    {% if not D.decisiones and not D.evidencia_faltante %}<span class="small muted">Nada por decidir.</span>{% endif %}</section>
+</div>
+<section class="card pad"><h2>5 · Recomendaciones por ingeniero</h2>
+  <div class="dl-ings">{% for x in D.ingenieros %}{% set g = gente.get(x.ingeniero_id|int) %}<div class="dl-ing"><div class="row" style="gap:8px">{{ avatar(g, 30) }}<b>{{ nom(x.ingeniero_id) }}</b></div><span>{{ x.lectura }}</span>{% if x.sustento %}<span class="small muted">Sustento: {{ x.sustento }}</span>{% endif %}</div>{% endfor %}</div>
+  {% if D.redistribuir %}<h3 style="margin:10px 0 4px">Redistribuir (propuesta)</h3>
+  <ul class="dl-l">{% for x in D.redistribuir %}<li>{{ ref(x.ref) }}: de <b>{{ nom(x.de_id) }}</b> a <b>{{ nom(x.a_id) }}</b> — {{ x.sustento }}</li>{% endfor %}</ul><span class="small muted">La reasignación la hace el responsable en el ticket o la tarea.</span>{% endif %}
+</section>
+<form class="card pad" method="post" action="/proyectos-daily/{{ dl.id }}/confirmar">
+  <h2>6 · Plan de hoy</h2><span class="small muted">Borrador de GuardIA Projects. Marca lo acordado, ajusta responsable y avance esperado, y confirma. Para agregar otro pendiente usa «Planear para hoy» en la Semana del equipo.</span>
+  <div class="tbl"><table><thead><tr><th></th><th>Trabajo</th><th>Responsable</th><th>Avance esperado hoy (trabajo de varios días)</th></tr></thead><tbody>
+  {% for x in D.plan_hoy %}{% set it = R.get(x.ref) %}<tr><td><input type="hidden" name="filas" value="{{ loop.index }}"><input type="hidden" name="item_{{ loop.index }}" value="{{ it.tipo }}:{{ it.id }}"><input type="checkbox" name="ok_{{ loop.index }}" value="1" checked aria-label="Acordado"></td>
+    <td>{{ ref(x.ref) }} {{ it.titulo|truncate(70) }}</td>
+    <td><select class="input" name="ing_{{ loop.index }}" style="min-height:34px">{% for gid, g in gente.items() %}<option value="{{ gid }}" {{ 'selected' if gid == x.ingeniero_id|int }}>{{ g.nombre }}</option>{% endfor %}</select></td>
+    <td><input class="input" name="avance_{{ loop.index }}" value="{{ x.avance_esperado }}" style="min-height:34px"></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">GuardIA Projects no propuso plan; usa la Semana del equipo.</td></tr>{% endfor %}</tbody></table></div>
+  {% if por_evaluar %}<h3 style="margin:8px 0 4px">Avances esperados por evaluar</h3>
+  <div class="tbl"><table><tbody>{% for e in por_evaluar %}<tr><td><a class="dl-ref" href="{{ e.url }}">{{ e.ref }}</a> {{ e.x.titulo|truncate(60) }}</td><td class="small">{{ e.pl.fecha.strftime('%d/%m') }} · esperado: {{ e.pl.avance_esperado }}</td>
+    <td><label class="check small"><input type="radio" name="eval_{{ e.pl.id }}" value="cumplido">Cumplido</label> <label class="check small"><input type="radio" name="eval_{{ e.pl.id }}" value="incumplido">No se cumplió</label></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% if puede %}<div><button class="btn yellow">{{ icon('ok') }}Confirmar acuerdos de la daily</button></div>{% endif %}
+</form>
+{% endif %}
+{% if previas %}<details class="card pad"><summary><b>Dailies anteriores</b></summary><ul class="dl-l">{% for x in previas %}<li><a href="/proyectos-daily?did={{ x.id }}">{{ x.fecha.strftime('%d/%m/%Y') }}</a> · {{ {'generando':'preparando','borrador':'borrador','confirmada':'confirmada','error':'error'}[x.estado] }}</li>{% endfor %}</ul></details>{% endif %}
+{% endblock %}

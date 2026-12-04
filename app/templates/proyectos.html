@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% from "_ui.html" import icon, avatar with context %}
+{% block title %}Proyectos{% endblock %}
+{% block content %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small">Proyectos · Guard<span class="gia">IA</span> Projects</span><h1>Kanban de proyectos</h1></div>
+  <div class="row">
+    <a class="btn soft" href="/proyectos-tareas">Tareas y soporte</a><a class="btn soft" href="/proyectos-semana">Semana del equipo</a>
+    <a class="btn soft" href="/proyectos-daily">{{ icon('ia', 16) }}Daily</a><a class="btn soft" href="/proyectos-informe">Informe</a>
+    {% if puede %}<button class="btn yellow" data-open="nuevo-proy">{{ icon('plus') }}Nuevo proyecto</button>{% endif %}
+  </div>
+</div>
+<form method="get" class="pj-filtros">
+  <label class="idea-buscar">{{ icon('search', 15) }}<input class="input" name="q" value="{{ f.q }}" placeholder="Buscar por nombre o PR-12" aria-label="Buscar proyecto"></label>
+  <select class="input" name="responsable" onchange="this.form.submit()" aria-label="Responsable"><option value="">Todos los responsables</option>{% for g in gente %}<option value="{{ g.id }}" {{ 'selected' if f.responsable == g.id|string }}>{{ g.nombre }}</option>{% endfor %}</select>
+  <label class="check small"><input type="checkbox" name="cerrados" value="true" {{ 'checked' if f.cerrados }} onchange="this.form.submit()">Ver todos los cerrados</label>
+  <span class="muted small">Arrastra una tarjeta a la etapa siguiente: el sistema valida el checklist y las evidencias antes de moverla.</span>
+</form>
+<div class="kan pj-kan" id="pj-kan">
+{% for clave, titulo, lista in columnas %}
+  <div class="kcolum" data-etapa="{{ clave }}"><h3><span>{{ titulo }}</span><span class="muted">{{ lista|length }}</span></h3>
+  {% for c in lista %}{% set p = c.p %}
+    <div class="tkc pj-card sal-{{ c.salud.clave }}" draggable="{{ 'true' if puede and p.etapa != 'cerrado' else 'false' }}" data-id="{{ p.id }}" data-etapa="{{ p.etapa }}">
+      <a href="/proyectos/{{ p.id }}" draggable="false" class="pj-link">
+        <span class="row between" style="gap:6px"><span class="fol">PR-{{ p.id }}</span>{% if c.bloqueos %}<span class="tag r" title="Tareas bloqueadas o tickets esperando información">{{ icon('alert', 12) }}{{ c.bloqueos }} bloqueo{{ 's' if c.bloqueos != 1 }}</span>{% endif %}</span>
+        <b>{{ p.nombre }}</b></a>
+      {% if c.entrega and p.etapa in ('desarrollo','qa','vobo','implementacion') %}<span class="small"><b>{{ c.entrega.nombre }}</b>{% if c.entrega.version %} · v{{ c.entrega.version }}{% endif %} <span class="muted">en {{ {'desarrollo':'Desarrollo','qa':'QA','vobo':'VoBo','implementacion':'Implementación'}[c.entrega.etapa] }}</span></span>{% endif %}
+      {% if c.sprint %}<span class="small muted">Sprint activo: <b style="color:var(--ink)">{{ c.sprint.nombre }}</b> · al {{ c.sprint.fin.strftime('%d/%m') }}</span>{% endif %}
+      <div class="row" style="gap:8px;flex-wrap:nowrap"><div class="meter" style="flex:1"><span style="width:{{ c.avance.pct }}%"></span></div><span class="small muted">{{ c.avance.hechas }}/{{ c.avance.total }} tareas</span></div>
+      <span class="small">{{ p.fecha_inicio.strftime('%d/%m') if p.fecha_inicio else '—' }} → <b class="{{ 'tarde' if c.salud.clave == 'vencido' }}">{{ p.fecha_objetivo.strftime('%d/%m/%Y') if p.fecha_objetivo else 'sin fecha objetivo' }}</b></span>
+      <div class="ft"><span class="row" style="gap:6px">{{ avatar(p.responsable, 24) }}<span class="small">{{ p.responsable.nombre if p.responsable else 'Sin responsable' }}</span></span>
+        <span class="pj-sal {{ c.salud.clave }}" title="{{ c.salud.texto }}">{{ {'en_tiempo':'En tiempo','riesgo':'En riesgo','vencido':'Vencido','sin_fecha':'Sin fecha','cerrado':'Cerrado'}[c.salud.clave] }}</span></div>
+      {% if c.faltan and p.etapa != 'cerrado' %}<span class="small muted">{{ c.faltan }} pendiente{{ 's' if c.faltan != 1 }} para avanzar</span>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+{% endfor %}
+</div>
+<div class="pj-aviso" id="pj-aviso" role="alert" hidden></div>
+{% endblock %}
+{% block modals %}
+{% if puede %}
+<div class="overlay" id="nuevo-proy"><form class="modal" method="post" action="/proyectos" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="t-np">
+  <div class="mh"><h2 id="t-np">Nuevo proyecto</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0"><div class="field"><label for="np-n">Nombre</label><input class="input" id="np-n" name="nombre" required minlength="3" maxlength="200" placeholder="Ej. Integración de reportes SAFE con Files"></div>
+    <p class="small muted" style="margin:0">Se crea como borrador en Backlog. El objetivo, el alcance, las fechas y el plan se completan al avanzar, conforme al checklist. Para convertir un ticket, ábrelo y usa «Convertir en proyecto».</p></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn yellow">{{ icon('plus') }}Crear</button></div></form></div>
+{% endif %}
+<script src="/static/js/proyectos.js?v=1" defer></script>
+{% endblock %}

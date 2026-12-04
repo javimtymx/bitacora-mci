@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "_ui.html" import icon with context %}
+{% block title %}Checklist de proyectos{% endblock %}
+{% block content %}
+<div class="top"><div class="col" style="gap:4px"><span class="muted small">Configurar · Guard<span class="gia">IA</span> Projects</span><h1>Checklist de proyectos</h1>
+  <span class="muted small">Puntos que se piden antes de pasar de etapa. Además de estos, el sistema siempre exige los datos de cada etapa (objetivo, alcance, fechas, versión, QA, VoBo firmado, implementación).</span></div></div>
+<form class="card pad" method="post" action="/proyectos-config">
+  {% for t, nombre in transiciones.items() %}<h3 style="margin:10px 0 4px">{{ nombre }}</h3>
+    <div class="tbl"><table><thead><tr><th>Punto</th><th>Obligatorio</th><th>Pide evidencia</th><th>Activo</th></tr></thead><tbody>
+    {% for pt in puntos if pt.transicion == t %}<tr><td><input class="input" name="texto_{{ pt.id }}" value="{{ pt.texto }}" style="min-height:34px"></td>
+      <td><input type="checkbox" name="ob_{{ pt.id }}" value="1" {{ 'checked' if pt.obligatorio }} aria-label="Obligatorio"></td><td><input type="checkbox" name="ev_{{ pt.id }}" value="1" {{ 'checked' if pt.evidencia }} aria-label="Pide evidencia"></td><td><input type="checkbox" name="ac_{{ pt.id }}" value="1" {{ 'checked' if pt.activo }} aria-label="Activo"></td></tr>
+    {% else %}<tr><td colspan="4" class="muted small">Sin puntos.</td></tr>{% endfor %}</tbody></table></div>{% endfor %}
+  <h3 style="margin:14px 0 4px">Agregar punto</h3>
+  <div class="pj-alta"><select class="input" name="nuevo_transicion">{% for t, nombre in transiciones.items() %}<option value="{{ t }}">{{ nombre }}</option>{% endfor %}</select>
+    <input class="input" name="nuevo_texto" placeholder="Texto del punto" style="flex:1 1 300px"><label class="check small"><input type="checkbox" name="nuevo_ob" value="1" checked>Obligatorio</label><label class="check small"><input type="checkbox" name="nuevo_ev" value="1">Pide evidencia</label></div>
+  {% if u.es_direccion %}<div><button class="btn dark">Guardar</button></div>{% endif %}
+</form>
+{% endblock %}

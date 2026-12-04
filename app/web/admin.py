@@ -54,7 +54,7 @@ def usuarios(request: Request, ver: str = "activos", db: Session = Depends(get_d
     q = select(Usuario).where(Usuario.activo.is_(ver == "activos"))
     from ..models import PUESTOS
     return render(request, "admin_usuarios.html", u, "admin", puestos=PUESTOS, lista=list(db.scalars(q.order_by(Usuario.nombre))),
-                  areas=_areas(db), roles=ROLES, ver=ver, menus=accesos.MENUS, grupos={**dict((g, t) for g, t, _ in accesos.GRUPOS), "configurar": "Configurar"},
+                  areas=_areas(db), roles=ROLES, ver=ver, menus=[m for m in accesos.MENUS if not m.padre], grupos={**dict((g, t) for g, t, _ in accesos.GRUPOS), "configurar": "Configurar"},
                   por_rol=accesos.por_rol, areas_u=_areas_usuario(db),
                   activos=list(db.scalars(select(Usuario).where(Usuario.activo.is_(True)).order_by(Usuario.nombre))))
 
@@ -105,7 +105,8 @@ def editar_usuario(uid: int, request: Request, nombre: str = Form(...), rol: str
                    en_indicador_personas: bool = Form(False), jefe_id: OptInt = Form(None),
                    costo_hora: str = Form("__sin_cambio__"), area_ticket: str = Form("__sin_cambio__"),
                    avisos_triage: bool = Form(False), puesto: str = Form("__sin_cambio__"), avisos_agenda: bool = Form(False),
-                   revisa_tickets: bool = Form(False), horas_dia: str = Form(""), db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
+                   revisa_tickets: bool = Form(False), horas_dia: str = Form(""), es_ingeniero: bool = Form(False),
+                   autoriza_vobo: bool = Form(False), db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
     x = db.get(Usuario, uid)
     if not x or rol not in ROLES:
         raise HTTPException(400)
@@ -126,6 +127,10 @@ def editar_usuario(uid: int, request: Request, nombre: str = Form(...), rol: str
         if bool(x.revisa_tickets) != revisa_tickets:
             cambios["revisa_tickets"] = (bool(x.revisa_tickets), revisa_tickets)
         x.revisa_tickets = revisa_tickets
+        for campo, v in (("es_ingeniero", es_ingeniero), ("autoriza_vobo", autoriza_vobo)):  # proyectos
+            if bool(getattr(x, campo)) != v:
+                cambios[campo] = (bool(getattr(x, campo)), v)
+                setattr(x, campo, v)
         try:
             hd = round(float(horas_dia.replace(",", ".")), 1) if horas_dia.strip() else None
         except ValueError:

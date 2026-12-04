@@ -514,6 +514,8 @@ def test_reabrir_votacion_cerrada_por_error_solo_admin(admin, manuel, db):
     db.commit()
     manuel.post(f"/circulo/{c.id}/votar", data={"iniciativa_id": ini.id, "puntos": 2})
     assert 'data-open="cerrar-voto"' in admin.get(f"/circulo/{c.id}").text  # cerrar pide confirmación
+    assert 'data-open="cerrar-voto"' not in manuel.get(f"/circulo/{c.id}").text  # y solo el administrador
+    assert manuel.post(f"/circulo/{c.id}/cerrar-votacion").status_code == 403
     admin.post(f"/circulo/{c.id}/cerrar-votacion")
     assert "Reabrir votación" in admin.get(f"/circulo/{c.id}").text
     assert manuel.post(f"/circulo/{c.id}/reabrir-votacion").status_code == 403

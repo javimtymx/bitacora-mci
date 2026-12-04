@@ -1,0 +1,217 @@
+{% extends "base.html" %}{% from "_ui.html" import icon, avatar with context %}
+{% block title %}PR-{{ p.id }} · {{ p.nombre }}{% endblock %}
+{% block content %}
+{% set NOM = {'desarrollo':'Desarrollo','qa':'QA','vobo':'VoBo de Operaciones','implementacion':'Implementación','implementada':'Implementada'} %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small"><a href="/proyectos">Proyectos</a> · PR-{{ p.id }}{% if p.ticket_origen_id %} · origen <a href="/tickets/{{ p.ticket_origen_id }}">ONE-{{ p.ticket_origen_id }}</a>{% endif %}</span>
+    <h1>{{ p.nombre }}</h1>
+    <span class="row small" style="gap:10px">{{ avatar(p.responsable, 26) }}<span>{{ p.responsable.nombre if p.responsable else 'Sin responsable' }}</span>
+      <span class="muted">{{ p.fecha_inicio.strftime('%d/%m/%Y') if p.fecha_inicio else '—' }} → {{ p.fecha_objetivo.strftime('%d/%m/%Y') if p.fecha_objetivo else 'sin fecha objetivo' }}</span>
+      <span class="pj-sal {{ salud.clave }}">{{ salud.texto }}</span></span></div>
+  <div class="row">{% if puede and tr %}<form method="post" action="/proyectos/{{ p.id }}/avanzar"><button class="btn yellow" {{ 'disabled title=Completa lo pendiente' if faltan }}>{{ icon('up', 16) }}Avanzar a {{ etapas[tr.split('>')[1]] if not (tr == 'implementacion>cerrado' and entrega and p.entregas|selectattr('comprometida')|rejectattr('etapa','equalto','implementada')|list|length > 1) else 'la siguiente entrega' }}</button></form>{% endif %}
+    {% if puede and p.etapa not in ('backlog', 'cerrado') %}<button class="btn soft" data-open="regresar">Regresar etapa</button>{% endif %}</div>
+</div>
+<div class="steps" role="list">{% for k in orden %}<span role="listitem" class="{{ 'on' if k == p.etapa else 'done' if orden.index(k) < orden.index(p.etapa) }}">{{ etapas[k] }}</span>{% endfor %}</div>
+
+<div class="grid4">
+  <div class="kpi"><span class="lbl">Avance de tareas</span><b>{{ avance.pct }}%</b><span class="muted small">{{ avance.hechas }} de {{ avance.total }} hechas{% if avance.bloqueadas %} · {{ avance.bloqueadas }} bloqueada(s){% endif %}</span></div>
+  <div class="kpi"><span class="lbl">Salud de la fecha objetivo</span><b style="font-size:18px">{{ {'en_tiempo':'En tiempo','riesgo':'En riesgo','vencido':'Vencido','sin_fecha':'Sin fecha','cerrado':'Cerrado'}[salud.clave] }}</b><span class="muted small">{{ salud.texto }}{% if p.fecha_objetivo_original and p.fecha_objetivo != p.fecha_objetivo_original %} · original {{ p.fecha_objetivo_original.strftime('%d/%m') }}{% endif %}</span></div>
+  <div class="kpi"><span class="lbl">Entrega en seguimiento</span><b style="font-size:18px">{{ entrega.nombre if entrega else '—' }}</b><span class="muted small">{% if entrega %}{{ 'v' ~ entrega.version if entrega.version else 'sin versión' }} · {{ NOM.get(entrega.etapa, entrega.etapa) }}{% else %}Se crea al pasar a Desarrollo{% endif %}</span></div>
+  <div class="kpi"><span class="lbl">Sprint activo</span><b style="font-size:18px">{{ sprint_act.nombre if sprint_act else '—' }}</b><span class="muted small">{% if sprint_act %}{{ sprint_act.inicio.strftime('%d/%m') }} – {{ sprint_act.fin.strftime('%d/%m') }}{% else %}{{ p.sprints|length }} sprint(s){% endif %}</span></div>
+</div>
+
+<nav class="tabs pj-tabs"><a href="#etapa" class="on">Etapa y checklist</a><a href="#tareas">Tareas</a><a href="#sprints">Sprints</a><a href="#entregas">Entregas</a><a href="#tickets">Tickets ({{ tickets|length }})</a><a href="#evidencias">Evidencias ({{ anexos|length }})</a><a href="#datos">Datos</a><a href="#historial">Historial</a></nav>
+
+{# ------------------------------------------------ etapa actual: qué falta y checklist #}
+<section class="card pad" id="etapa">
+  {% if tr %}
+  <div class="row between"><h2>Para pasar: {{ transiciones[tr] }}</h2>{% if tr in ('desarrollo>qa','qa>vobo','vobo>implementacion','implementacion>cerrado') and entrega %}<span class="tag n">{{ entrega.nombre }}{{ ' · v' ~ entrega.version if entrega.version }}</span>{% endif %}</div>
+  {% if faltan %}<div class="pj-falta"><b>{{ icon('alert', 16) }}Falta para avanzar ({{ faltan|length }}):</b><ul>{% for x in faltan %}<li>{{ x }}</li>{% endfor %}</ul></div>
+  {% else %}<div class="pj-listo">{{ icon('ok', 16) }}<b>Todo listo.</b> Ya puedes avanzar{{ ' (el VoBo ya está registrado por Operaciones)' if tr == 'vobo>implementacion' }}.</div>{% endif %}
+
+  {# formularios propios de cada etapa #}
+  {% if entrega and tr == 'desarrollo>qa' %}
+  <details class="pj-form"><summary>Versión y alcance a probar de {{ entrega.nombre }}</summary>
+    <form method="post" action="/proyectos/{{ p.id }}/entregas/{{ entrega.id }}" class="grid2" style="gap:10px">
+      <input type="hidden" name="nombre" value="{{ entrega.nombre }}">{% if entrega.comprometida %}<input type="hidden" name="comprometida" value="1">{% endif %}
+      {% for s in entrega.sprints %}<input type="hidden" name="sprints" value="{{ s }}">{% endfor %}
+      <div class="field"><label>Versión</label><input class="input" name="version" value="{{ entrega.version }}" placeholder="Ej. 2.4.0"></div>
+      <div class="field"><label>Fecha prevista</label><input class="input" type="date" name="fecha_prevista" value="{{ entrega.fecha_prevista or '' }}"></div>
+      <div class="field" style="grid-column:1/-1"><label>Alcance a probar</label><textarea class="input" name="alcance" rows="3">{{ entrega.alcance }}</textarea></div>
+      <div><button class="btn sm dark">Guardar</button> <span class="small muted">Tareas terminadas vinculadas: {{ tareas_de_entrega(p, entrega)|selectattr('estado','equalto','hecho')|list|length }} (por sus sprints o directo en la tarea)</span></div></form></details>
+  {% endif %}
+  {% if entrega and tr == 'qa>vobo' %}{% set qa = entrega.qa or {} %}
+  <details class="pj-form" {{ 'open' if not qa }}><summary>Registro de QA de {{ entrega.nombre }}{% if qa.por_nombre %} · por {{ qa.por_nombre }} el {{ qa.en[:10] }}{% endif %}</summary>
+    <form method="post" action="/proyectos/{{ p.id }}/entregas/{{ entrega.id }}/qa" class="col" style="gap:10px">
+      <div class="field"><label>Casos de prueba</label><textarea class="input" name="casos" rows="4" required>{{ qa.casos }}</textarea></div>
+      <div class="field"><label>Resultados</label><textarea class="input" name="resultados" rows="3" required>{{ qa.resultados }}</textarea></div>
+      <div class="field"><label>Defectos pendientes (escribe «ninguno» si no hay)</label><textarea class="input" name="defectos" rows="2" required>{{ qa.defectos }}</textarea></div>
+      <div class="row"><button class="btn sm dark">Guardar QA</button>{% if puede %}<button type="button" class="btn sm ghost" data-open="regresar" title="QA rechaza la versión">Rechazar y regresar a Desarrollo</button>{% endif %}</div></form></details>
+  {% endif %}
+  {% if entrega and tr == 'vobo>implementacion' %}{% set v = entrega.vobo or {} %}
+  <div class="pj-form" style="padding:12px 14px">
+    {% if v.anexo_id %}<p style="margin:0 0 8px"><b>VoBo vigente:</b> <a href="/proyectos/{{ p.id }}/anexos/{{ v.anexo_id }}" target="_blank">{{ v.documento }}</a> · v{{ v.version }} · firmas: {{ v.firmas|join(', ') }} · registrado por {{ v.por_nombre }} el {{ v.en[:10] }}</p>{% endif %}
+    {% if u.autoriza_vobo or u.rol == 'admin' %}
+    <form method="post" action="/proyectos/{{ p.id }}/entregas/{{ entrega.id }}/vobo" enctype="multipart/form-data" class="col" style="gap:10px">
+      <b>Registrar VoBo de Operaciones · {{ entrega.nombre }} v{{ entrega.version or '?' }}</b>
+      <span class="small muted">El documento debe identificar el proyecto, la entrega o versión y el alcance aprobado, y dejar constancia de que las partes están de acuerdo en que el sistema opera conforme a lo solicitado. Alcance actual: «{{ entrega.alcance|truncate(160) }}».</span>
+      <div class="field"><label>Documento firmado (PDF o imagen)</label><input class="input" type="file" name="documento" accept=".pdf,image/*" required></div>
+      <div class="field"><label>Firmas verificadas</label>
+        {% if p.firmantes %}{% for f in p.firmantes %}<label class="check small"><input type="checkbox" name="firmas" value="{{ f.nombre }}">{{ f.nombre }}{% if f.rol %} <span class="muted">· {{ f.rol }}</span>{% endif %}</label>{% endfor %}
+        {% else %}<span class="small muted">El proyecto no tiene firmantes requeridos (se definen en Datos). Escribe quién firmó:</span>{% endif %}
+        <input class="input" name="otras_firmas" placeholder="Otras firmas, separadas por coma"></div>
+      <div class="field"><label>Nota</label><input class="input" name="nota" maxlength="500"></div>
+      <div><button class="btn sm dark">{{ icon('ok', 14) }}Registrar VoBo</button></div></form>
+    {% else %}<span class="small muted">El VoBo lo registra una persona autorizada de Operaciones (casilla «Autoriza VoBo de proyectos» en Usuarios).</span>{% endif %}
+    {% if entrega.vobo_historial %}<details style="margin-top:8px"><summary class="small">VoBo anteriores ({{ entrega.vobo_historial|length }})</summary><ul class="small">{% for h in entrega.vobo_historial|reverse %}<li><a href="/proyectos/{{ p.id }}/anexos/{{ h.anexo_id }}" target="_blank">{{ h.documento }}</a> · v{{ h.version }} · {{ h.por_nombre }} {{ h.en[:10] }}{% if h.invalidado %} · <b>{{ h.invalidado }}</b>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+  </div>
+  {% endif %}
+  {% if entrega and tr == 'implementacion>cerrado' %}{% set im = entrega.implementacion or {} %}
+  <details class="pj-form" {{ 'open' if not im }}><summary>Registro de implementación de {{ entrega.nombre }}</summary>
+    <form method="post" action="/proyectos/{{ p.id }}/entregas/{{ entrega.id }}/implementacion" class="grid2" style="gap:10px">
+      <div class="field"><label>Fecha real</label><input class="input" type="date" name="fecha_real" value="{{ im.fecha_real }}" required></div>
+      <div class="field"><label>Versión implementada</label><input class="input" name="version" value="{{ im.version or entrega.version }}" required></div>
+      <div class="field" style="grid-column:1/-1"><label>Resultado de la validación posterior</label><textarea class="input" name="validacion" rows="2" required>{{ im.validacion }}</textarea></div>
+      <div><button class="btn sm dark">Guardar</button></div></form></details>
+  {% endif %}
+
+  <h3 style="margin:6px 0 0">Checklist de salida</h3>
+  {% for it in checklist.get(tr, []) %}{% set pt, r = it.pt, it.r %}
+  <div class="pj-check {{ 'ok' if r }}">
+    <span class="pj-ck">{{ icon('ok', 14) if r else '' }}</span>
+    <div class="col" style="gap:4px;flex:1"><b>{{ pt.texto }}</b><span class="small muted">{{ 'Obligatorio' if pt.obligatorio else 'Opcional' }}{{ ' · pide evidencia' if pt.evidencia }}</span>
+      {% if r %}<span class="small">Completado por <b>{{ r.autor.nombre }}</b> el {{ hora_local(r.en) }}{% if r.nota %} · {{ r.nota }}{% endif %}
+        {% if r.vinculo %} · <a href="{{ r.vinculo }}" target="_blank" rel="noopener">vínculo</a>{% endif %}{% for aid in r.anexos %}{% set a = anexos_por_id.get(aid) %}{% if a %} · <a href="/proyectos/{{ p.id }}/anexos/{{ a.id }}" target="_blank">{{ a.nombre }}</a>{% endif %}{% endfor %}</span>
+        {% if puede %}<form method="post" action="/proyectos/{{ p.id }}/checklist/registro/{{ r.id }}/reabrir" class="row" style="gap:6px"><input class="input" name="motivo" placeholder="Motivo para reabrir" style="max-width:260px;min-height:32px;font-size:13px"><button class="btn sm ghost">Reabrir</button></form>{% endif %}
+      {% elif puede %}
+        <form method="post" action="/proyectos/{{ p.id }}/checklist/{{ pt.id }}" enctype="multipart/form-data" class="pj-ckf">
+          <input class="input" name="nota" placeholder="Nota (opcional)">
+          {% if pt.evidencia %}<input class="input" name="vinculo" placeholder="Vínculo (o anexa archivo)"><input class="input" type="file" name="archivo">{% endif %}
+          <button class="btn sm dark">Completar</button></form>
+      {% endif %}</div>
+  </div>
+  {% else %}<p class="small muted">Esta transición no tiene puntos de checklist configurados.</p>{% endfor %}
+  {% else %}<h2>Proyecto cerrado</h2><p class="muted">Cerrado el {{ hora_local(p.cerrado_en) if p.cerrado_en else '—' }}. El historial de entregas, VoBo y evidencias se conserva abajo.</p>{% endif %}
+  <details><summary class="small">Checklist de todas las etapas</summary>
+    {% for t, nombre in transiciones.items() %}<div class="small" style="margin-top:6px"><b>{{ nombre }}</b><ul style="margin:4px 0">{% for it in checklist.get(t, []) %}<li>{{ '✔' if it.r else '○' }} {{ it.pt.texto }}{% if it.r %} — {{ it.r.autor.nombre }}, {{ hora_local(it.r.en)[:10] }}{% endif %}</li>{% endfor %}</ul></div>{% endfor %}
+  </details>
+</section>
+
+{# ------------------------------------------------ tareas #}
+<section class="card pad" id="tareas">
+  <div class="row between"><h2>Tareas</h2>
+    <form method="get" class="row" style="gap:8px"><select class="input" name="sprint" onchange="this.form.submit()" style="width:auto" aria-label="Sprint"><option value="">Todos los sprints</option>{% for s in p.sprints %}<option value="{{ s.id }}" {{ 'selected' if sprint_sel == s.id }}>{{ s.nombre }}</option>{% endfor %}</select></form></div>
+  {% if puede %}<form method="post" action="/proyectos/{{ p.id }}/tareas" class="pj-alta">
+    <input class="input" name="titulo" placeholder="Nueva tarea" required minlength="3" style="flex:2 1 260px">
+    <select class="input" name="asignado_id" aria-label="Responsable"><option value="">Sin asignar</option>{% for g in ingenieros or gente %}<option value="{{ g.id }}">{{ g.nombre }}</option>{% endfor %}</select>
+    <select class="input" name="sprint_id" aria-label="Sprint"><option value="">Sin sprint</option>{% for s in p.sprints if s.estado != 'cerrado' %}<option value="{{ s.id }}" {{ 'selected' if sprint_act and s.id == sprint_act.id }}>{{ s.nombre }}</option>{% endfor %}</select>
+    <input class="input" type="date" name="fecha_entrega" aria-label="Fecha de entrega"><input class="input" name="horas" placeholder="Horas" style="width:80px">
+    <button class="btn sm dark">{{ icon('plus', 14) }}Agregar</button></form>{% endif %}
+  <div class="kan pj-tkan" id="pj-tareas">
+  {% for k, t, lista in columnas %}<div class="kcolum" data-estado="{{ k }}"><h3><span>{{ t }}</span><span class="muted">{{ lista|length }}</span></h3>
+    {% for x in lista %}{% include "_tarea_card.html" %}{% endfor %}</div>{% endfor %}
+  </div>
+</section>
+
+{# ------------------------------------------------ sprints #}
+<section class="card pad" id="sprints"><h2>Sprints</h2>
+  <div class="tbl"><table><thead><tr><th>Sprint</th><th>Fechas</th><th>Estado</th><th>Avance</th><th></th></tr></thead><tbody>
+  {% for s in p.sprints %}{% set ts = p.tareas|selectattr('sprint_id','equalto',s.id)|list %}{% set hh = ts|selectattr('estado','equalto','hecho')|list|length %}
+    <tr><td><b>{{ s.nombre }}</b>{% if s.objetivo %}<div class="small muted">{{ s.objetivo }}</div>{% endif %}</td><td class="small">{{ s.inicio.strftime('%d/%m') }} – {{ s.fin.strftime('%d/%m/%Y') }}</td>
+      <td><span class="tag {{ 'g' if s.estado == 'activo' else 'n' }}">{{ {'planeado':'Planeado','activo':'Activo','cerrado':'Cerrado'}[s.estado] }}</span></td>
+      <td class="small">{{ hh }}/{{ ts|length }} tareas{% if s.cierre %}<details><summary>Historial al cierre</summary>Hechas: {{ s.cierre.hechas|map(attribute='titulo')|join('; ') or '—' }}<br>Pendientes: {{ s.cierre.pendientes|map(attribute='titulo')|join('; ') or '—' }}<br><span class="muted">Cerró {{ s.cierre.por }} · {{ s.cierre.en[:10] }}</span></details>{% endif %}</td>
+      <td>{% if puede and s.estado != 'cerrado' %}<form method="post" action="/proyectos/{{ p.id }}/sprints/{{ s.id }}/{{ 'cerrar' if s.estado == 'activo' else 'activar' }}"><button class="btn sm soft">{{ 'Cerrar sprint' if s.estado == 'activo' else 'Activar' }}</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Sin sprints. El plan inicial pide al menos uno.</td></tr>{% endfor %}</tbody></table></div>
+  {% if puede %}<form method="post" action="/proyectos/{{ p.id }}/sprints" class="pj-alta"><input class="input" name="nombre" placeholder="Sprint {{ p.sprints|length + 1 }}" style="flex:1 1 180px">
+    <input class="input" type="date" name="inicio" required aria-label="Inicio"><input class="input" type="date" name="fin" required aria-label="Fin">
+    <input class="input" name="objetivo" placeholder="Objetivo del sprint" style="flex:2 1 220px"><button class="btn sm dark">{{ icon('plus', 14) }}Crear sprint</button></form>{% endif %}
+</section>
+
+{# ------------------------------------------------ entregas #}
+<section class="card pad" id="entregas"><h2>Entregas a producción</h2>
+  {% for e in p.entregas|reverse %}
+  <article class="pj-ent {{ 'act' if entrega and e.id == entrega.id }}">
+    <div class="row between"><b>{{ e.nombre }}{{ ' · v' ~ e.version if e.version }}</b><span class="row" style="gap:6px">{% if entrega and e.id == entrega.id %}<span class="tag o">En seguimiento</span>{% endif %}<span class="tag {{ 'g' if e.etapa == 'implementada' else 'n' }}">{{ NOM.get(e.etapa, e.etapa) }}</span>{% if not e.comprometida %}<span class="tag n">No comprometida</span>{% endif %}</span></div>
+    <span class="small muted">Prevista: {{ e.fecha_prevista.strftime('%d/%m/%Y') if e.fecha_prevista else '—' }} · sprints: {{ p.sprints|selectattr('id','in',e.sprints)|map(attribute='nombre')|join(', ') or '—' }}{% if e.implementada_en %} · implementada {{ hora_local(e.implementada_en)[:10] }}{% endif %}</span>
+    {% if e.alcance %}<p class="small" style="margin:4px 0">{{ e.alcance }}</p>{% endif %}
+    <div class="small">{% if e.qa %}QA: {{ e.qa.resultados|truncate(120) }} (defectos: {{ e.qa.defectos or '—' }}) · {% endif %}{% if e.vobo %}VoBo: <a href="/proyectos/{{ p.id }}/anexos/{{ e.vobo.anexo_id }}" target="_blank">{{ e.vobo.documento }}</a> ({{ e.vobo.firmas|join(', ') }}) · {% endif %}{% if e.implementacion %}Implementación: {{ e.implementacion.fecha_real }} v{{ e.implementacion.version }}{% endif %}</div>
+    {% if puede and e.etapa != 'implementada' %}<details><summary class="small">Editar entrega</summary>
+      <form method="post" action="/proyectos/{{ p.id }}/entregas/{{ e.id }}" class="grid2" style="gap:8px;margin-top:8px">
+        <div class="field"><label>Nombre</label><input class="input" name="nombre" value="{{ e.nombre }}"></div><div class="field"><label>Versión</label><input class="input" name="version" value="{{ e.version }}"></div>
+        <div class="field" style="grid-column:1/-1"><label>Alcance</label><textarea class="input" name="alcance" rows="2">{{ e.alcance }}</textarea></div>
+        <div class="field"><label>Sprints</label>{% for s in p.sprints %}<label class="check small"><input type="checkbox" name="sprints" value="{{ s.id }}" {{ 'checked' if s.id in e.sprints }}>{{ s.nombre }}</label>{% endfor %}</div>
+        <div class="field"><label>Fecha prevista</label><input class="input" type="date" name="fecha_prevista" value="{{ e.fecha_prevista or '' }}"><label class="check small"><input type="checkbox" name="comprometida" value="1" {{ 'checked' if e.comprometida }}>Comprometida (cuenta para cerrar el proyecto)</label></div>
+        <div><button class="btn sm dark">Guardar</button> {% if e.vobo %}<span class="small muted">Si cambias versión o alcance, el VoBo pasa al historial y se pide uno nuevo.</span>{% endif %}</div></form></details>{% endif %}
+  </article>
+  {% else %}<p class="muted small">Aún no hay entregas. Al pasar a Desarrollo se crea «Entrega 1».</p>{% endfor %}
+  {% if puede %}<details><summary class="small">Nueva entrega</summary><form method="post" action="/proyectos/{{ p.id }}/entregas" class="grid2" style="gap:8px;margin-top:8px">
+    <div class="field"><label>Nombre</label><input class="input" name="nombre" placeholder="Entrega {{ p.entregas|length + 1 }}"></div><div class="field"><label>Versión</label><input class="input" name="version"></div>
+    <div class="field" style="grid-column:1/-1"><label>Alcance</label><textarea class="input" name="alcance" rows="2"></textarea></div>
+    <div class="field"><label>Sprints que reúne</label>{% for s in p.sprints %}<label class="check small"><input type="checkbox" name="sprints" value="{{ s.id }}">{{ s.nombre }}</label>{% endfor %}</div>
+    <div class="field"><label>Fecha prevista</label><input class="input" type="date" name="fecha_prevista"><label class="check small"><input type="checkbox" name="comprometida" value="1" checked>Comprometida</label></div>
+    <div><button class="btn sm dark">{{ icon('plus', 14) }}Crear entrega</button></div></form></details>{% endif %}
+</section>
+
+{# ------------------------------------------------ tickets #}
+<section class="card pad" id="tickets"><h2>Tickets</h2>
+  <div class="tbl"><table><thead><tr><th>Ticket</th><th>Relación</th><th>Estado</th><th>Responsable</th><th>WIP</th><th></th></tr></thead><tbody>
+  {% for t in tickets %}<tr><td><a class="lnk" href="/tickets/{{ t.id }}">ONE-{{ t.id }}</a> {{ t.titulo }}</td>
+    <td><span class="tag {{ 'o' if t.proyecto_rel == 'origen' else 'n' }}">{{ 'Dio origen al proyecto' if t.proyecto_rel == 'origen' else 'Vinculado' }}</span></td>
+    <td class="small">{{ estados_ticket.get(t.estado, t.estado) }}</td><td class="small">{{ t.asignado.nombre if t.asignado else '—' }}</td>
+    <td class="small">{{ 'No (pasó a tareas)' if t.trabajo_migrado else ('Sí' if t.estado not in ('cerrado','nuevo') else '—') }}</td>
+    <td>{% if puede and t.proyecto_rel != 'origen' %}<form method="post" action="/tickets/{{ t.id }}/vincular-proyecto"><button class="btn sm ghost">Desvincular</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">Sin tickets vinculados.</td></tr>{% endfor %}</tbody></table></div>
+  {% if puede %}<form method="post" action="" class="pj-alta" onsubmit="this.action='/tickets/'+this.ticket.value+'/vincular-proyecto'"><input type="hidden" name="proyecto_id" value="{{ p.id }}">
+    <select class="input" name="ticket" required style="flex:1 1 320px" aria-label="Ticket"><option value="">Vincular un ticket abierto…</option>{% for t in tickets_abiertos %}<option value="{{ t.id }}">ONE-{{ t.id }} · {{ t.titulo|truncate(80) }}</option>{% endfor %}</select>
+    <button class="btn sm dark">Vincular</button></form>{% endif %}
+</section>
+
+{# ------------------------------------------------ evidencias #}
+<section class="card pad" id="evidencias"><h2>Evidencias y documentos</h2>
+  {% if puede %}<form method="post" action="/proyectos/{{ p.id }}/anexos" enctype="multipart/form-data" class="pj-alta">
+    <select class="input" name="tipo" aria-label="Tipo"><option value="evidencia">Evidencia</option><option value="plan">Plan aprobado</option><option value="qa">QA</option><option value="despliegue">Despliegue</option></select>
+    <select class="input" name="entrega_id" aria-label="Entrega"><option value="">Del proyecto</option>{% for e in p.entregas %}<option value="{{ e.id }}">{{ e.nombre }}</option>{% endfor %}</select>
+    <input class="input" type="file" name="archivos" multiple required><button class="btn sm dark">{{ icon('upload', 14) }}Anexar</button></form>{% endif %}
+  <div class="tbl"><table><tbody>{% for a in anexos %}<tr><td><a class="lnk" href="/proyectos/{{ p.id }}/anexos/{{ a.id }}" target="_blank">{{ a.nombre }}</a></td><td class="small">{{ a.tipo }}</td><td class="small">{{ (p.entregas|selectattr('id','equalto',a.entrega_id)|map(attribute='nombre')|first) if a.entrega_id else 'Proyecto' }}</td><td class="small muted">{{ a.autor.nombre }} · {{ hora_local(a.creado)[:10] }}</td></tr>
+  {% else %}<tr><td class="muted">Sin evidencias.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+{# ------------------------------------------------ datos #}
+<section class="card pad" id="datos"><h2>Datos del proyecto</h2>
+  <form method="post" action="/proyectos/{{ p.id }}/datos" class="grid2" style="gap:10px">
+    <div class="field"><label>Nombre</label><input class="input" name="nombre" value="{{ p.nombre }}" required {{ 'disabled' if not puede }}></div>
+    <div class="field"><label>Área solicitante</label><input class="input" name="area" value="{{ p.area_solicitante }}" {{ 'disabled' if not puede }}></div>
+    <div class="field" style="grid-column:1/-1"><label>Objetivo</label><textarea class="input" name="objetivo" rows="3" {{ 'disabled' if not puede }}>{{ p.objetivo }}</textarea></div>
+    <div class="field" style="grid-column:1/-1"><label>Alcance</label><textarea class="input" name="alcance" rows="3" {{ 'disabled' if not puede }}>{{ p.alcance }}</textarea></div>
+    <div class="field" style="grid-column:1/-1"><label>Criterios de aceptación</label><textarea class="input" name="criterios" rows="3" {{ 'disabled' if not puede }}>{{ p.criterios }}</textarea></div>
+    <div class="field"><label>Responsable del proyecto</label><select class="input" name="responsable_id" {{ 'disabled' if not puede }}><option value="">—</option>{% for g in gente %}<option value="{{ g.id }}" {{ 'selected' if p.responsable_id == g.id }}>{{ g.nombre }}</option>{% endfor %}</select></div>
+    <div class="grid2" style="gap:8px"><div class="field"><label>Fecha de inicio</label><input class="input" type="date" name="fecha_inicio" value="{{ p.fecha_inicio or '' }}" {{ 'disabled' if not puede }}></div>
+      <div class="field"><label>Fecha objetivo de cierre</label><input class="input" type="date" name="fecha_objetivo" value="{{ p.fecha_objetivo or '' }}" {{ 'disabled' if not puede }}></div></div>
+    <div class="field" style="grid-column:1/-1"><label>Motivo del cambio de fecha (obligatorio si el proyecto ya está en curso)</label><input class="input" name="motivo_fecha" {{ 'disabled' if not puede }}></div>
+    <div class="field" style="grid-column:1/-1"><label>Firmas requeridas en el VoBo (una por renglón: Nombre - Rol)</label><textarea class="input" name="firmantes" rows="3" placeholder="Erick Garza - Operaciones&#10;Líder del área solicitante - Usuario" {{ 'disabled' if not puede }}>{% for f in p.firmantes %}{{ f.nombre }}{{ ' - ' ~ f.rol if f.rol }}
+{% endfor %}</textarea></div>
+    {% if puede %}<div><button class="btn dark">Guardar datos</button></div>{% endif %}</form>
+</section>
+
+{# ------------------------------------------------ historial #}
+<section class="card pad" id="historial"><h2>Historial</h2>
+  <ul class="pj-hist">{% for ev in eventos %}<li><span class="small muted">{{ hora_local(ev.en) }}</span> <b>{{ ev.autor.nombre if ev.autor else 'Sistema' }}</b> ·
+    {% if ev.tipo == 'avance' %}avanzó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'regreso' %}regresó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'fecha' %}cambió fechas {{ ev.de.replace('|', ' → ') }} a <b>{{ ev.a.replace('|', ' → ') }}</b>{% else %}{{ ev.tipo }}{{ ' ' ~ ev.a if ev.a }}{% endif %}{% if ev.motivo %}: {{ ev.motivo }}{% endif %}</li>
+  {% else %}<li class="muted">Sin movimientos.</li>{% endfor %}</ul>
+</section>
+{% endblock %}
+{% block modals %}
+{% if puede and p.etapa not in ('backlog', 'cerrado') %}
+<div class="overlay" id="regresar"><form class="modal" method="post" action="/proyectos/{{ p.id }}/regresar" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="t-rg">
+  <div class="mh"><h2 id="t-rg">Regresar a una etapa anterior</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <div class="field"><label>Regresar a</label><select class="input" name="a">{% for k in orden[:orden.index(p.etapa)]|reverse %}{% if not (entrega and p.etapa in ('qa','vobo','implementacion') and k in ('backlog','planeacion')) %}<option value="{{ k }}">{{ etapas[k] }}</option>{% endif %}{% endfor %}</select></div>
+    <div class="field"><label>Motivo (queda en el historial)</label><textarea class="input" name="motivo" rows="3" required minlength="5" placeholder="Ej. QA rechazó la versión 2.4.0: falla el cálculo de contribuciones"></textarea></div>
+    <p class="small muted" style="margin:0">Los puntos del checklist desde esa etapa se vuelven a pedir; los completados quedan en el historial.</p></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Regresar</button></div></form></div>
+{% endif %}
+{% for x in p.tareas %}{% include "_tarea_modal.html" %}{% endfor %}
+<div class="pj-aviso" id="pj-aviso" role="alert" hidden></div>
+<script src="/static/js/proyectos.js?v=1" defer></script>
+{% if tarea_sel %}<script>document.addEventListener("DOMContentLoaded",function(){var b=document.querySelector('[data-open="tarea-{{ tarea_sel|int }}"]');if(b)b.click();});</script>{% endif %}
+{% endblock %}

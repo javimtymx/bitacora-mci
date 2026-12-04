@@ -210,7 +210,13 @@ def detalle(tid: int, request: Request, db: Session = Depends(get_db), u: Usuari
                   edita_cc=tk.puede_editar_cc(u, t), hoy=date.today(), areas_u=tk.areas_usuario(db, True),
                   gente=tk.asignables(db) if accesos.puede(u, "tickets-tablero") else [],
                   puede_aceptar=t.estado in ("revision", "vobo") and tk.puede_aceptar(u, t), dias_revision=tk.dias_en_revision(t),
-                  pendiente=db.scalar(select(PendienteCliente).where(PendienteCliente.ticket_id == t.id)))
+                  pendiente=db.scalar(select(PendienteCliente).where(PendienteCliente.ticket_id == t.id)),
+                  pj_acceso=accesos.puede(u, "proyectos"), pj_lista=_proyectos_abiertos(db) if accesos.puede(u, "proyectos") else [])
+
+
+def _proyectos_abiertos(db: Session):
+    from ..models import Proyecto
+    return list(db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado").order_by(Proyecto.nombre)))
 
 
 @router.post("/tickets/{tid}/comentar")
