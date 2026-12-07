@@ -13,7 +13,7 @@ def _celda(s, v, m):
 def test_predictiva_acumulada_y_nivel():
     sems = ["2026-W46", "2026-W47", "2026-W48", "2026-W49", "2026-W50"]
     ver = NS(unidad="cotizaciones", sentido="mayor", vigente_desde=date(2020, 1, 1), vigente_hasta=None, version=1)
-    p = NS(nombre="Cotizaciones", versiones=[ver])
+    p = NS(id=1, nombre="Cotizaciones", versiones=[ver])
     fila = [_celda(sems[0], 10, 16), _celda(sems[1], None, 16), _celda(sems[2], 20, 16), _celda(sems[3], 12, 16),
             _celda(sems[4], None, 16)]
     s = gm.serie_predictiva(p, fila, sems)
@@ -44,3 +44,5 @@ def test_tablero_area_trae_pestana_grafica(admin, db):
         if 'data-vista="pred"' in r.text:
             assert 'data-vista="graf"' in r.text and 'data-vista-panel="graf"' in r.text
             assert "Ver compromisos ejecutados por mes" in r.text and 'id="cb-ej-' in r.text
+            if 'class="cb-pal"' in r.text:  # cada palanca abre el modal con su gráfica grande y sus compromisos por mes
+                assert 'id="cb-palm"' in r.text and 'data-fill-cb-pal-i="0"' in r.text and "Compromisos por mes" in r.text

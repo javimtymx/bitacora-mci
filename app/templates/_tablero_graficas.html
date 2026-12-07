@@ -17,9 +17,9 @@
       {{ cabra_resumen(x.serie) }}
     </div>
     <div class="cb-graf">{{ x.svg }}</div>
-    {% if x.svgs %}<div class="cap" style="margin:14px 0 6px">Palancas (medidas predictivas)</div>
-    <div class="cb-grid">{% for sp, svg in x.svgs %}
-      <div class="cb-pal"><div class="row between" style="gap:8px;align-items:flex-start"><b class="small">{{ sp.titulo }}</b><span class="small muted">{{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}</span></div>
+    {% if x.svgs %}<div class="cap" style="margin:14px 0 6px">Palancas (medidas predictivas) · clic en una para verla en grande</div>
+    <div class="cb-grid">{% for sp, svg, k in x.svgs %}
+      <div class="cb-pal" role="button" tabindex="0" data-open="cb-palm" data-fill-cb-pal-i="{{ k }}" title="Ver en grande con sus compromisos por mes"><div class="row between" style="gap:8px;align-items:flex-start"><b class="small">{{ sp.titulo }}</b><span class="small muted">{{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}</span></div>
         <div style="margin:4px 0">{{ cabra_resumen(sp) }}</div>{{ svg }}</div>{% endfor %}</div>
     {% else %}<p class="small muted">Esta MCI no tiene palancas (medidas predictivas).</p>{% endif %}
     {% set tot = x.meses|sum(attribute='cumplidos') %}{% set nc = x.meses|sum(attribute='no_cumplidos') %}

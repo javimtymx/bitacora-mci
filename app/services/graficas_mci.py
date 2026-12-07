@@ -35,6 +35,7 @@ class SerieCabra:
     capturado: list[bool]
     sentido: str = "mayor"
     nota: str = ""
+    pred_id: int | None = None
 
     @property
     def hay_datos(self) -> bool:
@@ -93,7 +94,7 @@ def serie_predictiva(p, fila, sems: list[str]) -> SerieCabra:
             meta.append(am if hay_meta else None)
             real.append(ar if i <= ult else None)
     return SerieCabra(titulo=p.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=1, sems=sems,
-                      meta=meta, real=real, capturado=cap, sentido=sentido)
+                      meta=meta, real=real, capturado=cap, sentido=sentido, pred_id=p.id)
 
 
 def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
@@ -115,7 +116,8 @@ def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
             dia = indicadores.viernes_de(s)
             v = catalogo.version_vigente(m.versiones, dia) or vig
             ms = indicadores.mes_de(s)
-            meta.append(indicadores.objetivo(v, dia))
+            # antes de que la meta entrara en vigor no hay meta que comparar (no se dibuja como 0)
+            meta.append(indicadores.objetivo(v, dia) if v and v.vigente_desde <= dia else None)
             real.append(meds.get(ms))
             cap.append(ms in meds)
         nota = "Nivel: se compara la meta contra el valor de cada mes (no se suma)."

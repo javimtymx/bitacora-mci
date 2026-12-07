@@ -103,9 +103,14 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
     from ..services import graficas_mci
     graf = graficas_mci.tablero(db, indicadores.mcis_de(db, area.id), preds)
     graf["logo"] = graficas.logo_onecore(15)
+    graf["slides"] = []  # modal de palancas: una lámina por palanca del área, en orden, para avanzar y retroceder
     for x in graf["mcis"]:
         x["svg"] = graficas.cabra(x["serie"])
-        x["svgs"] = [(sp, graficas.cabra(sp, grande=False)) for sp in x["palancas"]]
+        x["svgs"] = []
+        for sp in x["palancas"]:
+            meses = [(g.mes, r) for g in x["meses"] for r in g.preds if r["pred"].id == sp.pred_id]
+            x["svgs"].append((sp, graficas.cabra(sp, grande=False), len(graf["slides"])))
+            graf["slides"].append({"mci": x["mci"], "serie": sp, "svg": graficas.cabra(sp), "meses": meses})
     return {"graf": graf, "tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
             "abiertos": abiertos, "pendientes_sem": {c.semana for c in abiertos},
             "temas": sorted(temas.items(), key=lambda x: -x[1])[:5], "tipos": sorted(tipos.items(), key=lambda x: -x[1][0]),
