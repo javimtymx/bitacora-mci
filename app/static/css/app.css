@@ -1059,3 +1059,6 @@ section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el
 .cbp-modal .cb-mes .small{font-size:15.5px;line-height:1.45}
 .cbp-modal .cb-mes .tag{font-size:12.5px;padding:4px 9px}
 .cbp-modal .cb-it{gap:6px 12px;padding:10px 0}
+/* gráfica principal de la MCI: mismo tamaño compacto que en el modal, centrada */
+.cb-mci > .cb-graf svg{height:30vh;min-height:220px;width:auto;max-width:100%;margin:0 auto}
+@media (max-width:700px){.cb-mci > .cb-graf svg{height:auto;min-height:0;width:100%}}
