@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import (PendienteCliente, TICKET_CIERRES, TICKET_CIERRES_SIN_CAUSA, TICKET_ESTADOS, TICKET_IMPACTOS, TICKET_TIPOS, Ticket, TicketAnexo,
+from ..models import (PROYECTO_ETAPAS, PendienteCliente, TICKET_CIERRES, TICKET_CIERRES_SIN_CAUSA, TICKET_ESTADOS, TICKET_IMPACTOS, TICKET_TIPOS, Ticket, TicketAnexo,
                       TicketComentario, TicketDiagnostico, TicketPrompt, TicketRegla, Usuario, utcnow)
 from ..services import accesos, almacen, correo, ia
 from ..services import subidas as subidas_srv
@@ -211,7 +211,7 @@ def detalle(tid: int, request: Request, db: Session = Depends(get_db), u: Usuari
                   gente=tk.asignables(db) if accesos.puede(u, "tickets-tablero") else [],
                   puede_aceptar=t.estado in ("revision", "vobo") and tk.puede_aceptar(u, t), dias_revision=tk.dias_en_revision(t),
                   pendiente=db.scalar(select(PendienteCliente).where(PendienteCliente.ticket_id == t.id)),
-                  pj_acceso=accesos.puede(u, "proyectos"), pj_lista=_proyectos_abiertos(db) if accesos.puede(u, "proyectos") else [])
+                  pj_acceso=accesos.puede(u, "proyectos"), pj_lista=_proyectos_abiertos(db) if accesos.puede(u, "proyectos") else [], pj_etapas=PROYECTO_ETAPAS)
 
 
 def _proyectos_abiertos(db: Session):

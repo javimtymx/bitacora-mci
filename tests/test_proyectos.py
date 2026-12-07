@@ -152,7 +152,8 @@ def test_varias_entregas_el_proyecto_sigue_a_la_siguiente(admin, db):
 def test_convertir_ticket_sin_duplicar_vincular_y_wip(admin, db):
     _acceso(db, "jmartinez@onecore.mx")
     t = _ticket(db, asignado_id=_u(db, "jmartinez@onecore.mx").id)
-    admin.post(f"/tickets/{t.id}/convertir-proyecto", data={"trabajo_migrado": "true"})
+    r = admin.post(f"/tickets/{t.id}/convertir-proyecto", data={"trabajo_migrado": "true"}, follow_redirects=False)
+    assert r.headers["location"].endswith("#datos")  # al crear lleva a completar los datos del proyecto
     admin.post(f"/tickets/{t.id}/convertir-proyecto", data={"trabajo_migrado": "true"})  # repetir no duplica
     db.expire_all()
     ps = db.scalars(select(Proyecto)).all()
@@ -161,8 +162,9 @@ def test_convertir_ticket_sin_duplicar_vincular_y_wip(admin, db):
     assert t.proyecto_rel == "origen" and t.trabajo_migrado and not pj.en_wip(t)  # su trabajo pasó a tareas
     t2 = _ticket(db, "Error al generar el ZIP", asignado_id=_u(db, "jmartinez@onecore.mx").id)
     h0 = admin.get(f"/tickets/{t2.id}").text  # convertir y vincular viven en la tarjeta de estado, en modales
-    assert 'data-open="pj-conv"' in h0 and 'id="pj-conv"' in h0 and 'id="pj-vinc"' in h0
-    assert 'data-open="pj-conv"' not in admin.get(f"/tickets/{t.id}").text  # el de origen ya no se convierte
+    assert 'data-open="pj-asig"' in h0 and 'data-modo="actual"' in h0 and 'data-modo="nuevo"' in h0
+    assert f"PR-{ps[0].id}" in h0.split('id="pj-asig"')[1]  # ofrece los proyectos actuales
+    assert 'data-open="pj-asig"' not in admin.get(f"/tickets/{t.id}").text  # el de origen ya no se convierte
     admin.post(f"/tickets/{t2.id}/vincular-proyecto", data={"proyecto_id": ps[0].id})
     db.expire_all()
     t2 = db.get(Ticket, t2.id)

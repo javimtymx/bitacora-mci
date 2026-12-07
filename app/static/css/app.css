@@ -1035,3 +1035,4 @@ body.pc-abierto{overflow:hidden}
 .cb-det{margin-top:4px}.cb-det summary{cursor:pointer;list-style:revert}
 .cb-it{display:grid;grid-template-columns:auto auto 1fr;gap:4px 8px;align-items:start;padding:6px 0;border-top:1px solid #EEF1F4}
 .cb-it .muted{grid-column:3}
+section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el título al saltar a una sección */

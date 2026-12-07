@@ -486,8 +486,9 @@ def convertir(tid: int, request: Request, trabajo_migrado: bool = Form(False), d
         raise HTTPException(404)
     p, nuevo = pj.convertir_ticket(db, u, t, trabajo_migrado)
     db.commit()
-    flash(request, f"Se creó el proyecto PR-{p.id} desde ONE-{t.id}." if nuevo else f"Este ticket ya era el origen del proyecto PR-{p.id}; no se duplicó.")
-    return ir(f"/proyectos/{p.id}")
+    flash(request, f"Se creó el proyecto PR-{p.id} desde ONE-{t.id}: completa sus datos (objetivo, alcance, responsable y fechas)."
+          if nuevo else f"Este ticket ya era el origen del proyecto PR-{p.id}; no se duplicó.")
+    return ir(f"/proyectos/{p.id}#datos" if nuevo else f"/proyectos/{p.id}")
 
 
 @router.post("/tickets/{tid}/vincular-proyecto")

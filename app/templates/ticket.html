@@ -143,9 +143,7 @@
     <div class="col" style="gap:8px;border-top:1px solid var(--line);padding-top:12px">
       <span class="lbl">Proyecto</span>
       {% if t.proyecto %}<span class="small">Vinculado a <a class="lnk" href="/proyectos/{{ t.proyecto_id }}">PR-{{ t.proyecto_id }} · {{ t.proyecto.nombre }}</a></span>{% endif %}
-      <div class="row" style="gap:6px">
-        {% if not t.proyecto %}<button class="btn sm soft" type="button" data-open="pj-conv">{{ icon('target', 15) }}Convertir en proyecto</button>{% endif %}
-        <button class="btn sm soft" type="button" data-open="pj-vinc">{{ icon('clip', 15) }}{{ 'Cambiar proyecto' if t.proyecto else 'Vincular a un proyecto' }}</button></div>
+      <button class="btn sm soft" type="button" data-open="pj-asig" style="align-self:flex-start">{{ icon('target', 15) }}{{ 'Cambiar proyecto' if t.proyecto else 'Pasar a proyecto' }}</button>
     </div>
     {% elif t.proyecto_rel == 'origen' %}
     <div class="col" style="gap:6px;border-top:1px solid var(--line);padding-top:12px">
@@ -219,24 +217,31 @@
 
 {% block modals %}
 {% if pj_acceso and t.proyecto_rel != 'origen' %}
-{% if not t.proyecto %}<div class="overlay" id="pj-conv"><form class="modal" method="post" action="/tickets/{{ t.id }}/convertir-proyecto" role="dialog" aria-modal="true" aria-labelledby="t-pjc" style="max-width:560px">
-  <div class="mh"><div class="row"><h2 id="t-pjc">Convertir en proyecto</h2><span class="muted" style="font-weight:600">{{ t.folio }}</span></div>
+<div class="overlay" id="pj-asig"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="t-pja" style="max-width:600px">
+  <div class="mh"><div class="row"><h2 id="t-pja">{{ 'Cambiar proyecto' if t.proyecto else 'Pasar a proyecto' }}</h2><span class="muted" style="font-weight:600">{{ t.folio }}</span></div>
     <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
-  <div class="sec" style="border-top:0;gap:10px">
-    <p class="small" style="margin:0">Se crea un proyecto en <b>Backlog</b> con este ticket como origen (con su título y descripción) y se deja constancia en la conversación del ticket. Un ticket solo puede originar un proyecto.</p>
-    <label class="check small"><input type="checkbox" name="trabajo_migrado" value="true">El trabajo pasa completo a las tareas del proyecto (el ticket sale del WIP de tickets)</label>
+  <div class="sec" style="border-top:0;gap:12px">
+    <div class="col" style="gap:8px" role="radiogroup" aria-label="Destino del ticket">
+      <label class="check"><input type="radio" name="pj-modo" value="actual" {{ 'checked' if pj_lista or t.proyecto }} {{ 'disabled' if not pj_lista and not t.proyecto }}><span><b>A un proyecto actual</b><br><span class="small muted">{{ 'El ticket se liga al proyecto que elijas y sigue su propio flujo de soporte.' if pj_lista or t.proyecto else 'No hay proyectos abiertos todavía.' }}</span></span></label>
+      {% if not t.proyecto %}<label class="check"><input type="radio" name="pj-modo" value="nuevo" {{ 'checked' if not pj_lista }}><span><b>Crear un proyecto nuevo</b><br><span class="small muted">Nace en Backlog con el título y la descripción del ticket; después completas sus datos.</span></span></label>{% endif %}
+    </div>
+    <form method="post" action="/tickets/{{ t.id }}/vincular-proyecto" class="col pj-modo" data-modo="actual" style="gap:10px;border-top:1px solid var(--line);padding-top:12px">
+      <div class="field"><label for="pjv-sel">Proyecto</label><select class="input" id="pjv-sel" name="proyecto_id" {{ 'required' if not t.proyecto }}><option value="">{{ 'Desvincular del proyecto' if t.proyecto else 'Elige un proyecto…' }}</option>{% for p in pj_lista %}<option value="{{ p.id }}" {{ 'selected' if t.proyecto_id == p.id }}>PR-{{ p.id }} · {{ p.nombre|truncate(70) }} ({{ pj_etapas.get(p.etapa, p.etapa) }})</option>{% endfor %}</select></div>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn soft" type="button" data-close>Cancelar</button><button class="btn dark" type="submit">{{ 'Guardar' if t.proyecto else 'Pasar al proyecto' }}</button></div>
+    </form>
+    {% if not t.proyecto %}<form method="post" action="/tickets/{{ t.id }}/convertir-proyecto" class="col pj-modo" data-modo="nuevo" style="gap:10px;border-top:1px solid var(--line);padding-top:12px" hidden>
+      <label class="check small"><input type="checkbox" name="trabajo_migrado" value="true">El trabajo pasa completo a las tareas del proyecto (el ticket sale del WIP de tickets)</label>
+      <p class="small muted" style="margin:0">Al crearlo te llevo a la pantalla del proyecto para que completes objetivo, alcance, responsable y fechas. Un ticket solo puede originar un proyecto.</p>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn soft" type="button" data-close>Cancelar</button><button class="btn dark" type="submit">Crear proyecto y completar datos</button></div>
+    </form>{% endif %}
   </div>
-  <div class="mf"><button class="btn soft" type="button" data-close>Cancelar</button><button class="btn dark" type="submit">Convertir en proyecto</button></div>
-</form></div>{% endif %}
-<div class="overlay" id="pj-vinc"><form class="modal" method="post" action="/tickets/{{ t.id }}/vincular-proyecto" role="dialog" aria-modal="true" aria-labelledby="t-pjv" style="max-width:560px">
-  <div class="mh"><div class="row"><h2 id="t-pjv">{{ 'Cambiar proyecto' if t.proyecto else 'Vincular a un proyecto' }}</h2><span class="muted" style="font-weight:600">{{ t.folio }}</span></div>
-    <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
-  <div class="sec" style="border-top:0;gap:10px">
-    <p class="small" style="margin:0">El ticket queda ligado al proyecto y sigue su propio flujo de soporte.</p>
-    <div class="field"><label for="pjv-sel">Proyecto</label><select class="input" id="pjv-sel" name="proyecto_id"><option value="">{{ 'Desvincular' if t.proyecto else 'Elige un proyecto…' }}</option>{% for p in pj_lista %}<option value="{{ p.id }}" {{ 'selected' if t.proyecto_id == p.id }}>PR-{{ p.id }} · {{ p.nombre|truncate(70) }}</option>{% endfor %}</select></div>
-  </div>
-  <div class="mf"><button class="btn soft" type="button" data-close>Cancelar</button><button class="btn dark" type="submit">{{ 'Guardar' if t.proyecto else 'Vincular' }}</button></div>
-</form></div>
+</div></div>
+<script>(function () {
+  var m = document.getElementById("pj-asig"); if (!m) return;
+  function ver() { var r = m.querySelector("input[name=pj-modo]:checked"); var v = r ? r.value : "nuevo";
+    m.querySelectorAll(".pj-modo").forEach(function (f) { f.hidden = f.dataset.modo !== v; }); }
+  m.querySelectorAll("input[name=pj-modo]").forEach(function (r) { r.addEventListener("change", ver); }); ver();
+})();</script>
 {% endif %}
 {% if dev and t.estado != 'cerrado' %}
 <div class="overlay" id="pedir"><form class="modal" method="post" action="/tickets/{{ t.id }}/pedir-info" role="dialog" aria-modal="true" aria-labelledby="t-ped">
