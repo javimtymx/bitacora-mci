@@ -1038,20 +1038,20 @@ body.pc-abierto{overflow:hidden}
 section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el título al saltar a una sección */
 .cb-pal[data-open]{cursor:pointer;transition:box-shadow .15s,border-color .15s}
 .cb-pal[data-open]:hover,.cb-pal[data-open]:focus-visible{border-color:#19B5C6;box-shadow:0 2px 10px rgba(5,59,63,.12);outline:none}
-/* modal de palancas: pantalla completa, flechas de carrusel a los lados */
+/* modal de palancas: pantalla completa; flechas de carrusel pegadas a los lados de la gráfica */
 #cb-palm{padding:12px}
-.cbp-modal{max-width:none;width:100%;min-height:calc(100vh - 24px);position:relative;padding:0 64px}
-.cbp-modal .mh,.cbp-modal .mf{margin:0 -64px;padding-left:28px;padding-right:28px}
-.cbp-modal .cb-graf svg{max-height:36vh;width:100%}
-.cbp-flecha{position:fixed;top:50%;transform:translateY(-50%);z-index:3;width:52px;height:52px;border-radius:50%;border:1px solid var(--line,#E3E8EC);
-  background:#fff;color:#053B3F;font-size:34px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;
+.cbp-modal{max-width:none;width:100%;min-height:calc(100vh - 24px);position:relative}
+.cbp-stage{display:flex;align-items:center;justify-content:center;gap:18px}
+.cbp-stage .cb-graf{flex:0 1 auto;min-width:0;margin:0}
+.cbp-modal .cb-graf svg{height:30vh;width:auto;max-width:100%}
+.cbp-flecha{flex:none;width:48px;height:48px;border-radius:50%;border:1px solid var(--line,#E3E8EC);
+  background:#fff;color:#053B3F;font-size:32px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;
   box-shadow:0 4px 16px rgba(5,59,63,.18);padding:0 0 4px}
 .cbp-flecha:hover,.cbp-flecha:focus-visible{background:#053B3F;color:#fff;outline:none}
-.cbp-flecha.izq{left:24px}.cbp-flecha.der{right:24px}
 .cbp-dots{display:flex;gap:6px;flex-wrap:wrap;max-width:360px}
 .cbp-dots button{width:9px;height:9px;border-radius:50%;border:0;padding:0;background:#C9D2D8;cursor:pointer}
 .cbp-dots button.on{background:#053B3F;transform:scale(1.25)}
-@media (max-width:700px){.cbp-modal{padding:0 12px}.cbp-modal .mh,.cbp-modal .mf{margin:0 -12px}.cbp-flecha{width:40px;height:40px;font-size:26px}.cbp-flecha.izq{left:6px}.cbp-flecha.der{right:6px}}
+@media (max-width:700px){.cbp-stage{gap:6px}.cbp-stage .cb-graf{flex:1 1 auto}.cbp-modal .cb-graf svg{height:auto;width:100%}.cbp-flecha{width:36px;height:36px;font-size:24px}}
 /* compromisos por mes del modal de palancas: letra más grande para leer cómodo */
 .cbp-modal h3{font-size:19px}
 .cbp-modal .cb-mes{padding:14px 18px}

@@ -33,13 +33,14 @@
       <div class="cbp-dots" role="tablist" aria-label="Palancas">{% for sl in cons.graf.slides %}<button type="button" data-cbp-ir="{{ loop.index0 }}" aria-label="{{ sl.serie.titulo }}" title="{{ sl.serie.titulo }}"></button>{% endfor %}</div>
       <span class="small muted" id="cbp-n" style="min-width:54px;text-align:center"></span>
       <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div></div>
-  <button class="cbp-flecha izq" type="button" data-cbp="-1" aria-label="Palanca anterior">‹</button>
-  <button class="cbp-flecha der" type="button" data-cbp="1" aria-label="Palanca siguiente">›</button>
   {% for sl in cons.graf.slides %}{% set sp = sl.serie %}
   <div class="sec cbp-sl" data-sl="{{ loop.index0 }}" data-titulo="{{ sp.titulo }}" data-sub="{{ sl.mci.nombre }} · palanca · {{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}" style="border-top:0;gap:14px" hidden>
     <div class="row between" style="gap:10px;flex-wrap:wrap">{{ cabra_resumen(sp) }}
       <span class="row small muted" style="gap:14px"><span class="cb-ley">{{ cons.graf.logo }} Meta</span><span class="cb-ley"><span class="cb-real"></span>🚶 Real</span><span class="cb-ley"><span class="cb-hueco"></span>sin captura</span></span></div>
-    <div class="cb-graf">{{ sl.svg }}</div>
+    <div class="cbp-stage">
+      <button class="cbp-flecha" type="button" data-cbp="-1" aria-label="Palanca anterior">‹</button>
+      <div class="cb-graf">{{ sl.svg }}</div>
+      <button class="cbp-flecha" type="button" data-cbp="1" aria-label="Palanca siguiente">›</button></div>
     <h3 style="margin:4px 0 0">Compromisos por mes</h3>
     {% for mes, r in sl.meses %}
     <section class="cb-mes">
