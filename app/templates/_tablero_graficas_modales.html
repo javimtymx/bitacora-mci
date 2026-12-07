@@ -26,14 +26,15 @@
 </div></div>
 {% endfor %}
 {% if cons.graf.slides %}{% set n_sl = cons.graf.slides|length %}
-<div class="overlay" id="cb-palm"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="cbp-t" style="max-width:980px">
+<div class="overlay" id="cb-palm"><div class="modal cbp-modal" role="dialog" aria-modal="true" aria-labelledby="cbp-t">
   <input type="hidden" id="cb-pal-i" value="0">
   <div class="mh"><div class="col" style="gap:2px"><span class="muted small" id="cbp-sub">Palanca</span><h2 id="cbp-t">Palanca</h2></div>
-    <div class="row" style="gap:6px">
-      <button class="btn soft sm" type="button" data-cbp="-1" aria-label="Palanca anterior">‹ Anterior</button>
+    <div class="row" style="gap:12px">
+      <div class="cbp-dots" role="tablist" aria-label="Palancas">{% for sl in cons.graf.slides %}<button type="button" data-cbp-ir="{{ loop.index0 }}" aria-label="{{ sl.serie.titulo }}" title="{{ sl.serie.titulo }}"></button>{% endfor %}</div>
       <span class="small muted" id="cbp-n" style="min-width:54px;text-align:center"></span>
-      <button class="btn soft sm" type="button" data-cbp="1" aria-label="Palanca siguiente">Siguiente ›</button>
       <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div></div>
+  <button class="cbp-flecha izq" type="button" data-cbp="-1" aria-label="Palanca anterior">‹</button>
+  <button class="cbp-flecha der" type="button" data-cbp="1" aria-label="Palanca siguiente">›</button>
   {% for sl in cons.graf.slides %}{% set sp = sl.serie %}
   <div class="sec cbp-sl" data-sl="{{ loop.index0 }}" data-titulo="{{ sp.titulo }}" data-sub="{{ sl.mci.nombre }} · palanca · {{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}" style="border-top:0;gap:14px" hidden>
     <div class="row between" style="gap:10px;flex-wrap:wrap">{{ cabra_resumen(sp) }}
@@ -62,8 +63,10 @@
     sls.forEach(function (s) { s.hidden = +s.dataset.sl !== i; });
     var s = sls[i]; document.getElementById("cbp-t").textContent = s.dataset.titulo;
     document.getElementById("cbp-sub").textContent = s.dataset.sub; document.getElementById("cbp-n").textContent = (i + 1) + " de " + n;
+    m.querySelectorAll("[data-cbp-ir]").forEach(function (d) { d.classList.toggle("on", +d.dataset.cbpIr === i); });
     m.querySelector(".modal").scrollTop = 0; }
   inp.addEventListener("change", function () { ver(+inp.value || 0); });
+  m.querySelectorAll("[data-cbp-ir]").forEach(function (d) { d.addEventListener("click", function () { ver(+d.dataset.cbpIr); }); });
   m.querySelectorAll("[data-cbp]").forEach(function (b) { b.addEventListener("click", function () { ver(+inp.value + +b.dataset.cbp); }); });
   document.addEventListener("keydown", function (e) {
     if (!m.classList.contains("open")) return;
