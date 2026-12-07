@@ -160,6 +160,9 @@ def test_convertir_ticket_sin_duplicar_vincular_y_wip(admin, db):
     t = db.get(Ticket, t.id)
     assert t.proyecto_rel == "origen" and t.trabajo_migrado and not pj.en_wip(t)  # su trabajo pasó a tareas
     t2 = _ticket(db, "Error al generar el ZIP", asignado_id=_u(db, "jmartinez@onecore.mx").id)
+    h0 = admin.get(f"/tickets/{t2.id}").text  # convertir y vincular viven en la tarjeta de estado, en modales
+    assert 'data-open="pj-conv"' in h0 and 'id="pj-conv"' in h0 and 'id="pj-vinc"' in h0
+    assert 'data-open="pj-conv"' not in admin.get(f"/tickets/{t.id}").text  # el de origen ya no se convierte
     admin.post(f"/tickets/{t2.id}/vincular-proyecto", data={"proyecto_id": ps[0].id})
     db.expire_all()
     t2 = db.get(Ticket, t2.id)
