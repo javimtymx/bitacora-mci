@@ -100,7 +100,13 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
     else:
         sems_hoy = _semanas_vista(db, area, preds, sem_hoy)
         comps_tt = list(db.scalars(select(Compromiso).where(Compromiso.area_id == area.id, Compromiso.semana.in_(sems_hoy))))
-    return {"tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
+    from ..services import graficas_mci
+    graf = graficas_mci.tablero(db, indicadores.mcis_de(db, area.id), preds)
+    graf["logo"] = graficas.logo_onecore(15)
+    for x in graf["mcis"]:
+        x["svg"] = graficas.cabra(x["serie"])
+        x["svgs"] = [(sp, graficas.cabra(sp, grande=False)) for sp in x["palancas"]]
+    return {"graf": graf, "tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
             "abiertos": abiertos, "pendientes_sem": {c.semana for c in abiertos},
             "temas": sorted(temas.items(), key=lambda x: -x[1])[:5], "tipos": sorted(tipos.items(), key=lambda x: -x[1][0]),
             "n_ses": n_ses, "ideas": ideas[:5], "ideas_estado": {k: sum(1 for i in ideas if i.estado == k)

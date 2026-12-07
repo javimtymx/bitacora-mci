@@ -64,8 +64,9 @@
     {% if n_arch %}<a class="lnk small" href="/compromisos/archivados?area={{ sel.clave }}" style="margin-right:4px" title="Eliminados con autorización y cancelados de {{ sel.nombre }}">{{ icon('doc', 14) }}Archivados ({{ n_arch }})</a>{% endif %}
     <button class="btn sm yellow" type="button" data-open="nuevo-compromiso" data-fill-nc-area="{{ sel.id }}" data-fill-nc-pred="">{{ icon('plus', 15) }}Nuevo compromiso</button>
   </div></div>
-  <div class="tabs vista-tabs" role="tablist"><button type="button" class="on" data-vista="pred" role="tab">Por medida predictiva</button><button type="button" data-vista="lista" role="tab">Compromisos abiertos ({{ cons.abiertos|length }})</button><button type="button" data-vista="tablero" role="tab">Tablero de tareas</button></div>
+  <div class="tabs vista-tabs" role="tablist"><button type="button" class="on" data-vista="pred" role="tab">Por medida predictiva</button><button type="button" data-vista="lista" role="tab">Compromisos abiertos ({{ cons.abiertos|length }})</button><button type="button" data-vista="tablero" role="tab">Tablero de tareas</button><button type="button" data-vista="graf" role="tab">{{ icon('chart', 15) }}Gráfica</button></div>
   {% include "_tablero_tareas.html" %}
+  {% include "_tablero_graficas.html" %}
   <div data-vista-panel="lista" hidden>
     <span class="small muted">Todos los compromisos abiertos del área, sin agrupar, ordenados por fecha de vencimiento. Cada uno indica su medida predictiva y su semana.</span>
     <div class="subwrap" style="margin:8px 0 0;padding-left:0;border-left:0">{% for c in cons.abiertos %}{{ comp_item(c, true) }}{% else %}<span class="muted small">No hay compromisos abiertos en el área.</span>{% endfor %}</div>
@@ -139,6 +140,7 @@
 </script><script src="/static/js/tablero_tareas.js?v=5"></script>{% endblock %}
 {% block modals %}{% if cons %}
 {% include "_modal_compromiso.html" %}
+{% include "_tablero_graficas_modales.html" %}
 {% for g in cons.grupos %}{% for p, v, fila in g.filas %}{% for c in fila[:-1] if c.compromisos %}
 <div class="overlay" id="w-{{ p.id }}-{{ c.semana }}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="tw-{{ p.id }}-{{ c.semana }}">
   <div class="mh"><div class="col" style="gap:2px"><span class="muted small">{{ g.mci.nombre }} · medida predictiva</span><h2 id="tw-{{ p.id }}-{{ c.semana }}">{{ p.nombre }} · Semana {{ num_semana(c.semana) }}</h2></div>

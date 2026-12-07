@@ -1,0 +1,29 @@
+{% from "_ui.html" import icon with context %}{# Pestaña Gráfica del tablero: por MCI la marca OneCore (meta) contra la persona (real) y, debajo, sus palancas. #}
+{% macro cabra_resumen(sp) -%}{% set r, m = sp.ultimo %}
+  {% if r is not none and m is not none %}<span class="tag {{ 'g' if sp.ganando else 'r' }}">{{ 'Va arriba de la meta' if sp.ganando else 'Va debajo de la meta' }}: {{ valor(r, '', sp.dec) }} de {{ valor(m, sp.unidad, sp.dec) }}</span>
+  {% elif r is not none %}<span class="tag n">Real {{ valor(r, sp.unidad, sp.dec) }} · sin meta</span>
+  {% else %}<span class="tag n">Sin capturas en el periodo</span>{% endif %}
+{%- endmacro %}
+<div data-vista-panel="graf" hidden>
+  <div class="row between small muted" style="gap:14px;margin-top:-4px;flex-wrap:wrap">
+    <span>Semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }} (últimos 2 meses, hasta la semana actual).</span>
+    <span class="row" style="gap:14px"><span class="cb-ley"><span class="cb-meta"></span>{{ cons.graf.logo }} Meta (objetivo)</span><span class="cb-ley"><span class="cb-real"></span>🚶 Real (cumplimiento)</span><span class="cb-ley"><span class="cb-hueco"></span>sin captura esa semana</span></span>
+  </div>
+  {% for x in cons.graf.mcis %}
+  <article class="cb-mci">
+    <div class="row between" style="align-items:flex-start;gap:12px">
+      <div class="col" style="gap:3px"><div class="row" style="gap:8px"><span class="tag b">MCI</span><h3 style="margin:0">{{ x.mci.nombre }}</h3></div>
+        <span class="small muted">{{ x.serie.nota }}</span></div>
+      {{ cabra_resumen(x.serie) }}
+    </div>
+    <div class="cb-graf">{{ x.svg }}</div>
+    {% if x.svgs %}<div class="cap" style="margin:14px 0 6px">Palancas (medidas predictivas)</div>
+    <div class="cb-grid">{% for sp, svg in x.svgs %}
+      <div class="cb-pal"><div class="row between" style="gap:8px;align-items:flex-start"><b class="small">{{ sp.titulo }}</b><span class="small muted">{{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}</span></div>
+        <div style="margin:4px 0">{{ cabra_resumen(sp) }}</div>{{ svg }}</div>{% endfor %}</div>
+    {% else %}<p class="small muted">Esta MCI no tiene palancas (medidas predictivas).</p>{% endif %}
+    {% set tot = x.meses|sum(attribute='cumplidos') %}{% set nc = x.meses|sum(attribute='no_cumplidos') %}
+    <div class="cb-pie"><button class="lnk" type="button" data-open="cb-ej-{{ x.mci.id }}">{{ icon('doc', 15) }}Ver compromisos ejecutados por mes ({{ tot }} cumplido{{ 's' if tot != 1 }}{% if nc %} · {{ nc }} no cumplido{{ 's' if nc != 1 }}{% endif %})</button></div>
+  </article>
+  {% else %}<p class="muted small">Sin metas en esta área.</p>{% endfor %}
+</div>

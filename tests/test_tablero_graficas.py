@@ -1,0 +1,46 @@
+"""Pestaña Gráfica del tablero: marca OneCore (meta) contra persona (real) acumulado y modal de compromisos por mes."""
+from datetime import date
+from types import SimpleNamespace as NS
+
+from app.services import graficas_mci as gm
+from app.web import graficas
+
+
+def _celda(s, v, m):
+    return NS(semana=s, valor=v, meta=m)
+
+
+def test_predictiva_acumulada_y_nivel():
+    sems = ["2026-W46", "2026-W47", "2026-W48", "2026-W49", "2026-W50"]
+    ver = NS(unidad="cotizaciones", sentido="mayor", vigente_desde=date(2020, 1, 1), vigente_hasta=None, version=1)
+    p = NS(nombre="Cotizaciones", versiones=[ver])
+    fila = [_celda(sems[0], 10, 16), _celda(sems[1], None, 16), _celda(sems[2], 20, 16), _celda(sems[3], 12, 16),
+            _celda(sems[4], None, 16)]
+    s = gm.serie_predictiva(p, fila, sems)
+    assert s.modo == "acumulado"
+    assert s.meta == [16, 32, 48, 64, 80]
+    assert s.real == [10, 10, 30, 42, None]  # la semana sin captura suma 0; la actual sin captura no se pinta
+    assert s.capturado == [True, False, True, True, False]
+    assert s.ultimo == (42, 64) and s.ganando is False
+    svg = str(graficas.cabra(s))
+    assert "Meta (objetivo)" in svg and "#3FB8BE" in svg and "🚶" in svg and "sin captura esa semana" in svg
+    ver.unidad = "% de uso"
+    s2 = gm.serie_predictiva(p, fila, sems)
+    assert s2.modo == "nivel" and s2.meta[0] == 16 and s2.real[2] == 20
+
+
+def test_n_viernes():
+    assert gm.n_viernes("2026-12") == 4 and gm.n_viernes("2026-10") == 5
+
+
+
+
+def test_tablero_area_trae_pestana_grafica(admin, db):
+    from sqlalchemy import select
+    from app.models import Area
+    for a in db.scalars(select(Area)):
+        r = admin.get(f"/?area={a.clave}")
+        assert r.status_code == 200, (a.clave, r.text[:400])
+        if 'data-vista="pred"' in r.text:
+            assert 'data-vista="graf"' in r.text and 'data-vista-panel="graf"' in r.text
+            assert "Ver compromisos ejecutados por mes" in r.text and 'id="cb-ej-' in r.text

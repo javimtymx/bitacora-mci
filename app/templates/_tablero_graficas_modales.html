@@ -1,0 +1,27 @@
+{% from "_ui.html" import icon with context %}{% for x in cons.graf.mcis %}
+<div class="overlay" id="cb-ej-{{ x.mci.id }}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="cbt-{{ x.mci.id }}" style="max-width:920px">
+  <div class="mh"><div class="col" style="gap:2px"><span class="muted small">{{ x.mci.nombre }} · semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }}</span><h2 id="cbt-{{ x.mci.id }}">Compromisos ejecutados por mes</h2></div>
+    <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0;gap:16px">
+    {% for g in x.meses %}
+    <section class="cb-mes">
+      <div class="row between" style="gap:10px"><h3 style="margin:0">{{ nombre_mes(g.mes) }}</h3>
+        <span class="row small" style="gap:8px"><span class="tag g">{{ g.cumplidos }} cumplido{{ 's' if g.cumplidos != 1 }}</span>{% if g.no_cumplidos %}<span class="tag r">{{ g.no_cumplidos }} no cumplido{{ 's' if g.no_cumplidos != 1 }}</span>{% endif %}</span></div>
+      <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Medida predictiva (palanca)</th><th class="num">Logrado en el mes</th><th class="num">Cumplidos</th><th class="num">No cumplidos</th></tr></thead><tbody>
+      {% for r in g.preds %}<tr><td><b>{{ r.pred.nombre }}</b>
+          {% if r.lista %}<details class="cb-det"><summary class="small lnk">Ver {{ r.lista|length }} compromiso{{ 's' if r.lista|length != 1 }}</summary>
+            {% for c in r.lista %}<div class="cb-it"><span class="tag {{ 'g' if c.estado == 'cumplido' else 'r' }}">{{ 'Cumplido' if c.estado == 'cumplido' else 'No cumplido' }}</span>
+              <a class="lnk small" href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">CMP-{{ '%04d' % c.id }}</a>
+              <span class="small">{{ c.texto }}</span>
+              <span class="small muted">{{ c.responsable.nombre }} · S{{ num_semana(c.semana) }} · vencía {{ fmt_dia(c.fecha_limite) }}</span></div>{% endfor %}
+          </details>{% endif %}</td>
+        <td class="num">{% if r.logrado is not none %}<b>{{ valor(r.logrado, '', 1) }}</b>{% if r.meta is not none %} <span class="muted">de {{ valor(r.meta, r.v.unidad if r.v else '', 1) }}</span>{% endif %}<div class="small muted">{{ r.semanas }} semana{{ 's' if r.semanas != 1 }} del periodo</div>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num"><b style="color:var(--g-fg)">{{ r.cumplidos }}</b></td><td class="num"><b style="color:{{ 'var(--r-fg)' if r.no_cumplidos else 'inherit' }}">{{ r.no_cumplidos }}</b></td></tr>
+      {% endfor %}</tbody></table></div>
+    </section>
+    {% else %}<p class="muted">Esta MCI no tiene palancas con compromisos.</p>{% endfor %}
+    <p class="small muted" style="margin:0">Entran los compromisos cerrados (cumplidos y no cumplidos) de las semanas del periodo; los abiertos siguen en el Tablero de tareas. «Logrado» suma lo capturado de la palanca en las semanas del mes dentro del periodo.</p>
+  </div>
+  <div class="mf"><button class="btn soft" type="button" data-close>Cerrar</button></div>
+</div></div>
+{% endfor %}

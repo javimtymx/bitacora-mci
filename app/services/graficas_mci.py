@@ -1,0 +1,200 @@
+"""Gráfica «meta contra persona» del tablero: por MCI y por cada medida predictiva (palanca), la meta (marca OneCore) contra
+el cumplimiento real (persona) semana a semana en los últimos 2 meses.
+
+- Acumulado: la meta y el real se van sumando. La meta mensual de la MCI se reparte entre las semanas de su mes
+  (semanas cuyo viernes cae en el mes) y su real aparece en la última semana de cada mes dentro del periodo (en el
+  mes en curso, en la semana actual con lo capturado a la fecha).
+- Nivel: indicadores en % o con meta de avance (tipo «acumulado» con línea base) no se suman; cada semana muestra la
+  meta esperada y el valor del periodo.
+
+Además arma, para el modal, los compromisos ejecutados agrupados por mes y por medida predictiva."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import Compromiso, Mci, Medicion
+from . import catalogo, indicadores
+from .util import hoy, semana_iso
+
+SEMANAS = 9  # ~2 meses hacia atrás, terminando en la semana actual
+
+
+@dataclass
+class SerieCabra:
+    titulo: str
+    modo: str  # acumulado | nivel
+    unidad: str
+    dec: int
+    sems: list[str]
+    meta: list[float | None]
+    real: list[float | None]
+    capturado: list[bool]
+    sentido: str = "mayor"
+    nota: str = ""
+
+    @property
+    def hay_datos(self) -> bool:
+        return any(x is not None for x in self.real) or any(x is not None for x in self.meta)
+
+    @property
+    def ultimo(self) -> tuple[float | None, float | None]:
+        """(real, meta) en la última semana con real."""
+        for r, m in zip(reversed(self.real), reversed(self.meta)):
+            if r is not None:
+                return r, m
+        return None, (self.meta[-1] if self.meta else None)
+
+    @property
+    def ganando(self) -> bool | None:
+        r, m = self.ultimo
+        if r is None or m is None:
+            return None
+        return r <= m if self.sentido == "menor" else r >= m
+
+
+def n_viernes(mes: str) -> int:
+    d = date(int(mes[:4]), int(mes[5:7]), 1)
+    n = 0
+    while d.strftime("%Y-%m") == mes:
+        n += d.weekday() == 4
+        d += timedelta(days=1)
+    return n or 4
+
+
+def _es_nivel(unidad: str, tipo_meta: str = "nivel", fuente: str = "captura") -> bool:
+    return (unidad or "").strip().startswith("%") or tipo_meta == "acumulado" or fuente.startswith("cfdi")
+
+
+def ventana() -> list[str]:
+    return indicadores.semanas(SEMANAS, semana_iso(hoy()))
+
+
+def serie_predictiva(p, fila, sems: list[str]) -> SerieCabra:
+    vig = catalogo.version_vigente(p.versiones) if p.versiones else None
+    unidad = vig.unidad if vig else ""
+    sentido = vig.sentido if vig else "mayor"
+    nivel = _es_nivel(unidad)
+    metas = [c.meta for c in fila]
+    vals = [c.valor for c in fila]
+    cap = [v is not None for v in vals]
+    if nivel:
+        meta, real = metas, vals
+    else:
+        ult = max((i for i, v in enumerate(vals) if v is not None), default=-1)
+        meta, real, am, ar = [], [], 0.0, 0.0
+        hay_meta = any(m is not None for m in metas)
+        for i, (m, v) in enumerate(zip(metas, vals)):
+            am += m or 0.0
+            ar += v or 0.0
+            meta.append(am if hay_meta else None)
+            real.append(ar if i <= ult else None)
+    return SerieCabra(titulo=p.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=1, sems=sems,
+                      meta=meta, real=real, capturado=cap, sentido=sentido)
+
+
+def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
+    actual = semana_iso(hoy())
+    meses = sorted({indicadores.mes_de(s) for s in sems})
+    ver_ids = [v.id for v in m.versiones]
+    meds = {}
+    if ver_ids:
+        meds = {x.periodo: float(x.valor) for x in db.scalars(select(Medicion).where(
+            Medicion.tipo == "mci", Medicion.version_id.in_(ver_ids), Medicion.periodo.in_(meses)))}
+    vig = catalogo.version_vigente(m.versiones)
+    unidad = vig.unidad if vig else ""
+    sentido = vig.sentido if vig else "mayor"
+    dec = indicadores.decimales(m)
+    nivel = _es_nivel(unidad, vig.tipo_meta if vig else "nivel", vig.fuente if vig else "captura")
+    meta, real, cap = [], [], []
+    if nivel:
+        for s in sems:
+            dia = indicadores.viernes_de(s)
+            v = catalogo.version_vigente(m.versiones, dia) or vig
+            ms = indicadores.mes_de(s)
+            meta.append(indicadores.objetivo(v, dia))
+            real.append(meds.get(ms))
+            cap.append(ms in meds)
+        nota = "Nivel: se compara la meta contra el valor de cada mes (no se suma)."
+    else:
+        am, ar = 0.0, 0.0
+        hay_meta = False
+        for i, s in enumerate(sems):
+            ms = indicadores.mes_de(s)
+            v = catalogo.version_vigente(m.versiones, indicadores.ultimo_dia(ms)) or vig
+            mm = float(v.meta) if v and v.meta is not None else None
+            hay_meta = hay_meta or mm is not None
+            am += (mm or 0.0) / n_viernes(ms)
+            meta.append(am)
+            # el real del mes cae en su última semana dentro del periodo (o en la actual si el mes sigue abierto)
+            ult_mes = i == len(sems) - 1 or indicadores.mes_de(sems[i + 1]) != ms or s == actual
+            if ult_mes and ms in meds:
+                en_ventana = sum(1 for x in sems if indicadores.mes_de(x) == ms)
+                cerrado = s != actual and en_ventana < n_viernes(ms)
+                # mes inicial recortado por la ventana: se toma la parte proporcional, igual que la meta
+                ar += meds[ms] * (en_ventana / n_viernes(ms) if cerrado else 1.0)
+                real.append(ar)
+                cap.append(True)
+            else:
+                real.append(None)
+                cap.append(False)
+        if not hay_meta:
+            meta = [None] * len(sems)
+        nota = "Acumulado: la meta mensual se reparte entre las semanas del mes; el real se suma al cierre de cada mes."
+    return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec, sems=sems,
+                      meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota)
+
+
+@dataclass
+class GrupoMes:
+    mes: str
+    cumplidos: int = 0
+    no_cumplidos: int = 0
+    preds: list[dict] = field(default_factory=list)
+
+
+def ejecutados_por_mes(db: Session, m: Mci, preds, sems: list[str], matriz) -> list[GrupoMes]:
+    """Compromisos cerrados (cumplidos y no cumplidos) de las palancas de la MCI en el periodo, por mes y palanca."""
+    ids = [p.id for p in preds]
+    if not ids:
+        return []
+    comps = list(db.scalars(select(Compromiso).where(Compromiso.predictiva_id.in_(ids), Compromiso.semana.in_(sems),
+                                                     Compromiso.estado.in_(("cumplido", "no_cumplido")),
+                                                     Compromiso.archivado.is_(False))))
+    filas = {p.id: (v, fila) for p, v, fila in matriz}
+    out = []
+    for ms in sorted({indicadores.mes_de(s) for s in sems}, reverse=True):
+        g = GrupoMes(mes=ms)
+        for p in preds:
+            cs = sorted((c for c in comps if c.predictiva_id == p.id and indicadores.mes_de(c.semana) == ms),
+                        key=lambda c: (c.estado != "cumplido", c.fecha_limite, c.id))
+            v, fila = filas.get(p.id, (None, []))
+            celdas = [c for c in fila if indicadores.mes_de(c.semana) == ms]
+            logrado = sum(c.valor for c in celdas if c.valor is not None) if any(c.valor is not None for c in celdas) else None
+            meta = sum(c.meta for c in celdas if c.meta is not None) if any(c.meta is not None for c in celdas) else None
+            sum_ok = not _es_nivel(v.unidad if v else "")
+            cu = sum(1 for c in cs if c.estado == "cumplido")
+            g.cumplidos += cu
+            g.no_cumplidos += len(cs) - cu
+            g.preds.append({"pred": p, "v": v, "cumplidos": cu, "no_cumplidos": len(cs) - cu, "lista": cs,
+                            "logrado": logrado if sum_ok else None, "meta": meta if sum_ok else None,
+                            "semanas": len(celdas)})
+        out.append(g)
+    return out
+
+
+def tablero(db: Session, mcis: list[Mci], preds) -> dict:
+    """Todo lo que necesita la pestaña Gráfica del área."""
+    sems = ventana()
+    matriz = indicadores.matriz_predictivas(db, preds, sems, [])
+    out = []
+    for m in mcis:
+        ps = [p for p in preds if p.mci_id == m.id]
+        filas = [(p, v, f) for p, v, f in matriz if p.mci_id == m.id]
+        out.append({"mci": m, "serie": serie_mci(db, m, sems),
+                    "palancas": [serie_predictiva(p, f, sems) for p, _v, f in filas],
+                    "meses": ejecutados_por_mes(db, m, ps, sems, filas)})
+    return {"sems": sems, "mcis": out}
