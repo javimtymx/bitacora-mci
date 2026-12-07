@@ -23,10 +23,12 @@ def test_predictiva_acumulada_y_nivel():
     assert s.capturado == [True, False, True, True, False]
     assert s.ultimo == (42, 64) and s.ganando is False
     svg = str(graficas.cabra(s))
+    assert ">Inicio · " in svg  # el acumulado arranca en 0 al inicio del periodo
     assert "Meta (objetivo)" in svg and "#3FB8BE" in svg and "🚶" in svg and "sin captura esa semana" in svg
     ver.unidad = "% de uso"
     s2 = gm.serie_predictiva(p, fila, sems)
     assert s2.modo == "nivel" and s2.meta[0] == 16 and s2.real[2] == 20
+    assert "Inicio" not in str(graficas.cabra(s2))  # en nivel (porcentajes) no se arranca en 0
 
 
 def test_n_viernes():

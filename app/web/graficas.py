@@ -212,12 +212,21 @@ def _num(v: float, dec: int) -> str:
 
 def cabra(serie, grande: bool = True) -> Markup:
     """Meta (marca OneCore, punteada con triángulos) contra real (persona, línea sólida con círculos), semana a semana."""
+    from datetime import timedelta
     from ..services.indicadores import viernes_de
-    n = len(serie.sems)
+    # acumulado: las dos líneas arrancan en 0 al inicio del periodo para que se lea el avance (en nivel no aplica)
+    sems, metas, reales, cap = list(serie.sems), list(serie.meta), list(serie.real), list(serie.capturado)
+    origen = serie.modo == "acumulado" and bool(sems)
+    if origen:
+        sems.insert(0, "inicio")
+        metas.insert(0, 0.0 if any(v is not None for v in metas) else None)
+        reales.insert(0, 0.0 if any(v is not None for v in reales) else None)
+        cap.insert(0, True)
+    n = len(sems)
     W, H = (760, 270) if grande else (440, 220)
     x0, x1, y0, y1 = 46, W - 34, 18, H - 30
     X = (lambda i: x0 + i * (x1 - x0) / (n - 1)) if n > 1 else (lambda i: (x0 + x1) / 2)
-    vals = [v for v in serie.meta + serie.real if v is not None]
+    vals = [v for v in metas + reales if v is not None]
     if serie.modo == "acumulado":
         lo, hi = 0.0, max(vals or [1]) * 1.12 or 1
     else:
@@ -237,10 +246,14 @@ def cabra(serie, grande: bool = True) -> Markup:
             s.append(f'<rect x="{x0}" y="{yb:.1f}" width="{x1 - x0}" height="{ya - yb:.1f}" fill="#E9EDF0"/>')
         s.append(f'<text x="{x0 - 6}" y="{ya + 4:.1f}" text-anchor="end" font-size="{fs - 1}" fill="{TEXTO2}">'
                  f'{_num(lo + (hi - lo) * j / k, (2 if hi - lo < 5 else 1) if hi - lo < 20 else 0)}</text>')
-    for i, sm in enumerate(serie.sems):
-        d = viernes_de(sm)
-        s.append(f'<text x="{X(i):.1f}" y="{H - 10}" text-anchor="middle" font-size="{fs - 1}" fill="{TEXTO2}">'
-                 f'S{int(sm.split("-W")[1])}{"" if not grande else f" · {d.day}/{d.month}"}</text>')
+    for i, sm in enumerate(sems):
+        if sm == "inicio":
+            d = viernes_de(sems[1]) - timedelta(days=4)  # lunes de la primera semana
+            et = f"Inicio{'' if not grande else f' · {d.day}/{d.month}'}"
+        else:
+            d = viernes_de(sm)
+            et = f'S{int(sm.split("-W")[1])}{"" if not grande else f" · {d.day}/{d.month}"}'
+        s.append(f'<text x="{X(i):.1f}" y="{H - 10}" text-anchor="middle" font-size="{fs - 1}" fill="{TEXTO2}">{et}</text>')
 
     def tramo(serie_v, estilo):
         pts = [(X(i), Y(v)) for i, v in enumerate(serie_v) if v is not None]
@@ -249,33 +262,33 @@ def cabra(serie, grande: bool = True) -> Markup:
         d = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
         return f'<polyline points="{d}" fill="none" {estilo}/>'
 
-    s.append(tramo(serie.meta, f'stroke="#8C959E" stroke-width="2" stroke-dasharray="3 4"'))
-    s.append(tramo(serie.real, f'stroke="{TEAL}" stroke-width="2.5"'))
-    for i, v in enumerate(serie.meta):
-        if v is None:
+    s.append(tramo(metas, f'stroke="#8C959E" stroke-width="2" stroke-dasharray="3 4"'))
+    s.append(tramo(reales, f'stroke="{TEAL}" stroke-width="2.5"'))
+    for i, v in enumerate(metas):
+        if v is None or (origen and i == 0):  # el punto de partida en 0 no lleva marca
             continue
         x, y = X(i), Y(v)
         s.append(f'<path d="M{x:.1f},{y - 5:.1f} L{x + 5:.1f},{y + 4:.1f} L{x - 5:.1f},{y + 4:.1f} Z" fill="#8C959E">'
-                 f'<title>{serie.sems[i]} · meta{" acumulada" if serie.modo == "acumulado" else ""}: '
+                 f'<title>{sems[i]} · meta{" acumulada" if serie.modo == "acumulado" else ""}: '
                  f'{_num(v, serie.dec)} {u}</title></path>')
-    for i, v in enumerate(serie.real):
-        if v is None:
+    for i, v in enumerate(reales):
+        if v is None or (origen and i == 0):
             continue
-        lleno = serie.capturado[i]
+        lleno = cap[i]
         s.append(f'<circle cx="{X(i):.1f}" cy="{Y(v):.1f}" r="{5 if grande else 4}" '
-                 f'fill="{TEAL if lleno else "#fff"}" stroke="{TEAL}" stroke-width="2"><title>{serie.sems[i]} · real'
+                 f'fill="{TEAL if lleno else "#fff"}" stroke="{TEAL}" stroke-width="2"><title>{sems[i]} · real'
                  f'{" acumulado" if serie.modo == "acumulado" else ""}: {_num(v, serie.dec)} {u}'
                  f'{"" if lleno else " (sin captura esa semana)"}</title></circle>')
     # cabra al final de la meta y persona en el último real
-    im = max((i for i, v in enumerate(serie.meta) if v is not None), default=None)
-    ir = max((i for i, v in enumerate(serie.real) if v is not None), default=None)
+    im = max((i for i, v in enumerate(metas) if v is not None), default=None)
+    ir = max((i for i, v in enumerate(reales) if v is not None), default=None)
     tam = 26 if grande else 20
     if im is not None:
         e = tam * 1.25 / 104
-        s.append(f'<g transform="translate({X(im) - tam * .6:.1f},{Y(serie.meta[im]) - tam * .75:.1f}) scale({e:.3f})">'
+        s.append(f'<g transform="translate({X(im) - tam * .6:.1f},{Y(metas[im]) - tam * .75:.1f}) scale({e:.3f})">'
                  f'<title>Meta (objetivo)</title>{marca_onecore()}</g>')
     if ir is not None:
-        s.append(f'<text x="{X(ir) + 6:.1f}" y="{Y(serie.real[ir]) + tam * .35:.1f}" font-size="{tam}">'
+        s.append(f'<text x="{X(ir) + 6:.1f}" y="{Y(reales[ir]) + tam * .35:.1f}" font-size="{tam}">'
                  f'🚶<title>Real (persona)</title></text>')
     if not vals:
         s.append(f'<text x="{(x0 + x1) / 2}" y="{(y0 + y1) / 2}" text-anchor="middle" font-size="{fs + 1}" '
