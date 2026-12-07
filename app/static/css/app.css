@@ -1042,7 +1042,7 @@ section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el
 #cb-palm{padding:12px}
 .cbp-modal{max-width:none;width:100%;min-height:calc(100vh - 24px);position:relative;padding:0 64px}
 .cbp-modal .mh,.cbp-modal .mf{margin:0 -64px;padding-left:28px;padding-right:28px}
-.cbp-modal .cb-graf svg{max-height:56vh;width:100%}
+.cbp-modal .cb-graf svg{max-height:36vh;width:100%}
 .cbp-flecha{position:fixed;top:50%;transform:translateY(-50%);z-index:3;width:52px;height:52px;border-radius:50%;border:1px solid var(--line,#E3E8EC);
   background:#fff;color:#053B3F;font-size:34px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;
   box-shadow:0 4px 16px rgba(5,59,63,.18);padding:0 0 4px}
@@ -1052,3 +1052,10 @@ section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el
 .cbp-dots button{width:9px;height:9px;border-radius:50%;border:0;padding:0;background:#C9D2D8;cursor:pointer}
 .cbp-dots button.on{background:#053B3F;transform:scale(1.25)}
 @media (max-width:700px){.cbp-modal{padding:0 12px}.cbp-modal .mh,.cbp-modal .mf{margin:0 -12px}.cbp-flecha{width:40px;height:40px;font-size:26px}.cbp-flecha.izq{left:6px}.cbp-flecha.der{right:6px}}
+/* compromisos por mes del modal de palancas: letra más grande para leer cómodo */
+.cbp-modal h3{font-size:19px}
+.cbp-modal .cb-mes{padding:14px 18px}
+.cbp-modal .cb-mes > .row b{font-size:18px}
+.cbp-modal .cb-mes .small{font-size:15.5px;line-height:1.45}
+.cbp-modal .cb-mes .tag{font-size:12.5px;padding:4px 9px}
+.cbp-modal .cb-it{gap:6px 12px;padding:10px 0}
