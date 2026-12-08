@@ -51,6 +51,8 @@ MENUS = (
     Menu("ideas", "innovacion", "Ideas", "Propuestas del equipo", "/ideas", "colaborador", ("/ideas", "/api/ia/idea")),
     Menu("circulo", "innovacion", "Círculo de innovación", "Iniciativas y votación", "/circulo", "colaborador",
          ("/circulo", "/estrategias")),
+    Menu("roadmap", "innovacion", "Roadmap de valor", "Lienzo maestro, oportunidades y sprints de valor", "/roadmap", "lider",
+         ("/roadmap",)),
     Menu("proyectos", "proyectos", "Proyectos", "Kanban de proyectos, entregas y checklist", "/proyectos", "colaborador",
          ("/proyectos",), opt_in=True),
     Menu("proyectos-tareas", "proyectos", "Tareas y soporte", "Kanban de tareas de proyectos y tickets", "/proyectos-tareas",

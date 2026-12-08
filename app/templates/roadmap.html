@@ -1,0 +1,175 @@
+{% extends "base.html" %}{% from "_ui.html" import icon with context %}
+{% block title %}Roadmap de valor{% endblock %}
+{% block head %}{% if lz and lz.estado in ('pendiente', 'corriendo') %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
+{% set ENC = {'cubierto': ('g', 'Cubierto'), 'parcial': ('o', 'A medias'), 'hueco': ('r', 'Hueco')} %}
+{% set EST_TAG = {'propuesta': 'n', 'aprobada': 'b', 'proyecto': 'g', 'descartada': 'n'} %}
+{% block content %}
+<div class="top">
+  <div class="col" style="gap:4px"><h1>Roadmap de valor</h1>
+    <span class="muted">Del lienzo de propuesta de valor de todos los clusters a sprints de valor priorizados. GuardIA propone, la persona decide.</span></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap">
+    <div class="seg" role="group" aria-label="Vista"><a href="?tab={{ tab }}&vista=socio" class="{{ 'on' if vista == 'socio' }}">Vista socio</a><a href="?tab={{ tab }}&vista=equipo" class="{{ 'on' if vista == 'equipo' }}">Vista equipo</a></div>
+    {% if listo %}<a class="btn soft" href="/roadmap/presentar" target="_blank" rel="noopener">{{ icon('doc', 15) }}Presentar</a>{% endif %}
+    {% if puede %}<button class="btn yellow" type="button" data-open="rm-recalc">{{ icon('ia', 15) }}Recalcular</button>{% endif %}
+  </div>
+</div>
+
+{% if lz and lz.estado in ('pendiente', 'corriendo') %}
+<section class="card pad rm-proceso">
+  <div class="row between"><b>GuardIA está calculando el lienzo maestro v{{ lz.version }} · {{ avance.etapa or 'en cola' }}</b><span class="small muted">{{ avance.hechas }} de {{ avance.total }} etapas · se actualiza sola</span></div>
+  <div class="meter" style="margin-top:8px"><span style="width:{{ avance.pct }}%"></span></div>
+  <div class="rm-etapas">{% for e in avance.etapas %}<span class="tag {{ 'g' if e.estado == 'listo' else ('o' if e.estado in ('corriendo', 'reintentando') else 'n') }}">{{ e.nombre }}{{ ' · reintentando' if e.estado == 'reintentando' }}</span>{% endfor %}</div>
+</section>
+{% elif lz and lz.estado == 'error' %}
+<div class="flash error">{{ icon('alert', 18) }}<span style="flex:1">El cálculo v{{ lz.version }} se detuvo: {{ lz.error }}. Lo ya hecho se conserva.</span>
+  {% if puede %}<form method="post" action="/roadmap/reintentar"><button class="btn sm dark">Reintentar desde ahí</button></form>{% endif %}</div>
+{% endif %}
+{% if borrador and tab != 'versiones' %}
+<div class="flash">{{ icon('ia', 18) }}<span style="flex:1">GuardIA tiene una propuesta nueva del roadmap (v{{ borrador.version }}) con {{ borrador.cambios|rejectattr('tipo', 'equalto', 'igual')|list|length }} cambio(s) por revisar.</span>
+  <a class="btn sm dark" href="?tab=versiones&vista={{ vista }}">Revisar cambios</a></div>
+{% endif %}
+
+{% if not listo %}
+<section class="card pad rm-vacio">
+  <h2>Aún no hay roadmap</h2>
+  <p>El roadmap parte del <b>lienzo maestro</b>: todos los componentes de las propuestas de valor de los clusters (trabajos, frustraciones, alegrías, productos, aliviadores y creadores), consolidados cada uno en su bloque.</p>
+  <p class="small muted" style="margin:0">Hoy {{ con_pv }} de {{ total_clusters }} cluster(s) tienen propuesta de valor. Los que no la tienen entran con una extracción ligera (marcada como hipótesis). Mientras más propuestas haya, más preciso es el roadmap: puedes generarlas en el Círculo de innovación.</p>
+  {% if puede and not (lz and lz.estado in ('pendiente', 'corriendo')) %}<button class="btn yellow" type="button" data-open="rm-recalc" style="align-self:flex-start">{{ icon('ia', 15) }}Calcular el primer roadmap</button>{% endif %}
+</section>
+{% else %}
+
+<nav class="tabs vista-tabs" role="tablist" style="margin-top:4px">
+  {% for k, n in [('roadmap', 'Roadmap'), ('lienzo', 'Lienzo maestro'), ('mapa', 'Mapa de oportunidades'), ('versiones', 'Versiones')] %}
+  <a href="?tab={{ k }}&vista={{ vista }}" class="{{ 'on' if tab == k }}" role="tab" aria-selected="{{ 'true' if tab == k else 'false' }}">{{ n }}{% if k == 'versiones' and borrador %} <span class="rm-pt"></span>{% endif %}</a>{% endfor %}
+</nav>
+<p class="small muted" style="margin:-4px 0 0">Lienzo maestro v{{ listo.version }} · {{ (listo.insumos.propuestas or [])|length }} propuesta(s) de valor{% if listo.insumos.sin_propuesta %} + {{ listo.insumos.sin_propuesta }} cluster(s) con extracción ligera{% endif %} · calculado {{ hora_local(listo.actualizado) }}</p>
+
+{% if tab == 'roadmap' %}
+{% if madurez %}
+<section class="card pad">
+  <div class="row between"><h2>Madurez de valor por módulo</h2><span class="small muted">Cuánto del valor que piden los clientes ya cubrimos, hoy y al cumplir Ahora + Siguiente</span></div>
+  <div class="tbl"><table class="rm-mad"><thead><tr><th>Módulo</th><th>Hoy</th><th>Con el roadmap</th><th class="num">Elementos</th><th class="num">Huecos</th></tr></thead><tbody>
+  {% for m in madurez %}<tr><td><b>{{ m.carril }}</b></td>
+    <td><div class="rm-barra"><span style="width:{{ m.hoy }}%"></span></div><span class="small">{{ m.hoy }}% · {{ m.nivel }}</span></td>
+    <td><div class="rm-barra fut"><span style="width:{{ m.con_roadmap }}%"></span><i style="width:{{ m.hoy }}%"></i></div><span class="small">{{ m.con_roadmap }}% · {{ m.nivel_futuro }}</span></td>
+    <td class="num">{{ m.elementos }}</td><td class="num">{{ m.huecos }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>{% endif %}
+
+<section class="card pad">
+  <div class="row between"><h2>Roadmap</h2><span class="small muted">Cada tarjeta es un sprint de valor: un resultado para el cliente que puede combinar varios clusters</span></div>
+  {% if tarjetas %}
+  <div class="rm-grid" style="--n:{{ horizontes|length }}">
+    <div></div>{% for k, n in horizontes.items() %}<div class="rm-hz">{{ n }}</div>{% endfor %}
+    {% for c in carriles %}
+      <div class="rm-carril">{{ c }}</div>
+      {% for k in horizontes %}<div class="rm-celda">
+        {% for t in tarjetas if t.carril == c and t.horizonte == k %}
+        <a class="rm-card {{ t.estado }}" href="/roadmap/tarjetas/{{ t.id }}" data-pantalla="Sprint de valor · {{ t.titulo }}">
+          <span class="row between" style="gap:6px"><span class="tag {{ EST_TAG[t.estado] }}">{{ estados[t.estado] }}</span>{% if vista == 'equipo' %}<span class="small muted">{{ t.epicas|length }} épica{{ 's' if t.epicas|length != 1 }} · {{ '%g'|format(t.esfuerzo|float) }} pts</span>{% endif %}</span>
+          <b>{{ t.titulo }}</b>
+          {% if t.resultado %}<span class="small">{{ t.resultado|truncate(140) }}</span>{% endif %}
+          <span class="rm-meta small muted">Valor {{ '%g'|format(t.valor|float) }} · {{ t.iniciativas|length }} cluster{{ 's' if t.iniciativas|length != 1 }} · {{ t.elementos|length }} elemento{{ 's' if t.elementos|length != 1 }}</span>
+          {% if t.mci_id and mcis.get(t.mci_id) %}<span class="small muted">MCI: {{ mcis[t.mci_id].nombre }}</span>{% endif %}
+          {% set av = avances.get(t.id) %}{% if av %}<span class="meter" title="Avance del proyecto"><span style="width:{{ av.pct }}%"></span></span><span class="small">Proyecto PR-{{ t.proyecto_id }} · {{ av.etapa }} · {{ av.pct }}%</span>{% endif %}
+        </a>{% endfor %}
+      </div>{% endfor %}
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">Aún no hay tarjetas. {% if borrador %}<a href="?tab=versiones">Revisa la propuesta de GuardIA</a> para aplicarla.{% endif %}</p>{% endif %}
+</section>
+
+{% elif tab == 'lienzo' %}
+{% macro bloque(b) %}{% set els = listo.bloques.get(b[0], []) %}
+<section class="rm-bloque {{ b[2] }}">
+  <div class="row between"><h3 style="margin:0">{{ b[1] }}</h3><span class="small muted">{{ els|length }}</span></div>
+  {% for e in els|sort(attribute='oportunidad', reverse=True) if b[2] == 'cliente' %}{{ elemento(e) }}{% endfor %}
+  {% if b[2] != 'cliente' %}{% for e in els %}{{ elemento(e) }}{% endfor %}{% endif %}
+</section>{% endmacro %}
+{% macro elemento(e) %}
+<details class="rm-el {{ e.encaje if e.encaje is defined else '' }}" id="el-{{ e.id }}">
+  <summary><span class="rm-id">{{ e.id }}</span><span class="rm-tx">{{ e.texto }}</span>
+    {% if e.encaje is defined %}<span class="tag {{ ENC[e.encaje][0] }}">{{ ENC[e.encaje][1] }}</span><span class="rm-op" title="Puntaje de oportunidad">{{ '%g'|format(e.oportunidad) }}</span>{% endif %}</summary>
+  <div class="rm-det small">
+    {% if e.encaje is defined %}<div class="row" style="gap:6px;flex-wrap:wrap">
+      <span class="tag n">Importancia {{ '%g'|format(e.importancia) }}/10</span><span class="tag n">{{ e.clientes }} cliente{{ 's' if e.clientes != 1 }}</span>
+      <span class="tag n">{{ e.n_evidencia }} evidencia{{ 's' if e.n_evidencia != 1 }}</span>
+      {% if e.competencia == 'paridad' %}<span class="tag o">Paridad: el competidor aparece en la evidencia</span>{% elif e.competencia == 'diferenciador' %}<span class="tag b">Diferenciador</span>{% endif %}
+      {% if e.frena_ventas %}<span class="tag r">Frena ventas</span>{% endif %}{% if e.hipotesis %}<span class="tag n">Hipótesis</span>{% endif %}
+      {% if e.severidad is defined %}<span class="tag n">Severidad {{ e.severidad }} · {{ e.frecuencia }}</span>{% endif %}</div>{% endif %}
+    {% if e.modulo is defined and e.modulo %}<div>Módulo: <b>{{ e.modulo }}</b>{% if e.carril is defined %} · {{ e.carril }}{% endif %}</div>{% endif %}
+    {% if e.atiende is defined and e.atiende %}<div>Atiende: {% for a in e.atiende %}<a href="#el-{{ a }}">{{ a }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+    {% if e.atendido_por is defined and e.atendido_por %}<div>Lo atienden: {% for a in e.atendido_por %}<a href="#el-{{ a }}">{{ a }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+    <div>Clusters: {{ e.clusters|join(' · ') }}</div>
+    {% if e.evidencia %}<ul class="rm-ev">{% for ev in e.evidencia[:6] %}<li><span class="muted">{{ ev.tipo }} · {{ ev.origen }}</span>{% if ev.cita %} — «{{ ev.cita }}»{% endif %}{% if ev.url %} <a href="{{ ev.url }}" data-pantalla="{{ ev.origen }}">ver</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  </div>
+</details>{% endmacro %}
+<div class="row small muted" style="gap:14px;flex-wrap:wrap"><span><span class="tag r">Hueco</span> nadie lo resuelve hoy</span><span><span class="tag o">A medias</span> existe pero no basta</span><span><span class="tag g">Cubierto</span> ya lo resolvemos: es mensaje comercial</span><span>El número es el puntaje de oportunidad: importante y mal resuelto sube.</span></div>
+<div class="rm-lienzo">
+  <div class="rm-lado"><h2>Perfil del cliente</h2>{% for b in bloques if b[2] == 'cliente' %}{{ bloque(b) }}{% endfor %}</div>
+  <div class="rm-lado"><h2>Mapa de valor de OneCore</h2>{% for b in bloques if b[2] != 'cliente' %}{{ bloque(b) }}{% endfor %}
+    {% if listo.insumos.diferenciadores %}<section class="rm-bloque"><h3 style="margin:0">Diferenciadores frente a competidores</h3>
+      <ul class="rm-ev small">{% for d in listo.insumos.diferenciadores %}<li>{{ d.texto }} <span class="muted">· {{ d.cluster }}</span></li>{% endfor %}</ul></section>{% endif %}
+    {% if listo.insumos.hipotesis %}<section class="rm-bloque"><h3 style="margin:0">Hipótesis por validar</h3>
+      <ul class="rm-ev small">{% for h in listo.insumos.hipotesis %}<li><b>{{ h.supuesto }}</b>{% if h.experimento %} · experimento: {{ h.experimento }}{% endif %}{% if h.criterio %} · éxito: {{ h.criterio }}{% endif %} <span class="muted">· {{ h.cluster }}</span></li>{% endfor %}</ul></section>{% endif %}
+  </div>
+</div>
+{% if vista == 'equipo' %}
+<section class="card pad"><div class="row between"><h2>Backlog de épicas</h2><span class="small muted">{{ listo.epicas|length }} épicas consolidadas de todas las propuestas</span></div>
+  <div class="tbl"><table><thead><tr><th>Épica</th><th>Atiende</th><th>Clusters</th><th>Prioridad</th><th class="num">Esfuerzo</th><th class="num">Valor</th></tr></thead><tbody>
+  {% for e in listo.epicas %}<tr><td><b>{{ e.id }} · {{ e.nombre }}</b>{% if e.fundacion %} <span class="tag b">Fundación</span>{% endif %}<div class="small muted">{{ e.objetivo|truncate(120) }}</div></td>
+    <td class="small">{% for a in e.atiende %}<a href="#el-{{ a }}">{{ a }}</a>{{ ', ' if not loop.last }}{% endfor %}</td><td class="small">{{ e.iniciativas|length }}</td>
+    <td class="small">{{ e.prioridad }}</td><td class="num">{{ e.esfuerzo }}</td><td class="num"><b>{{ '%g'|format(e.valor) }}</b></td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+
+{% elif tab == 'mapa' %}
+<section class="card pad">
+  <div class="row between"><h2>Mapa de oportunidades</h2><span class="row small" style="gap:12px"><span><i class="rm-dot" style="background:#1D4ED8"></i>Trabajos</span><span><i class="rm-dot" style="background:#DC2626"></i>Frustraciones</span><span><i class="rm-dot" style="background:#16A34A"></i>Alegrías</span><span class="muted">Tamaño = puntaje de oportunidad</span></span></div>
+  <p class="small muted" style="margin:0">Cada punto es un elemento del lienzo maestro. Arriba a la izquierda está lo importante para el cliente que hoy no se resuelve: eso se ataca primero. Clic en un punto para ver su evidencia en el lienzo.</p>
+  <div class="rm-mapa">{{ mapa_svg }}</div>
+</section>
+<section class="card pad"><h2>Las oportunidades más altas</h2>
+  <div class="tbl"><table><thead><tr><th>Elemento</th><th>Encaje</th><th class="num">Importancia</th><th class="num">Clientes</th><th class="num">Oportunidad</th></tr></thead><tbody>
+  {% for e in top %}<tr><td><a href="?tab=lienzo&vista={{ vista }}#el-{{ e.id }}"><b>{{ e.id }}</b></a> {{ e.texto }}<div class="small muted">{{ e.clusters|join(' · ')|truncate(120) }}</div></td>
+    <td><span class="tag {{ ENC[e.encaje][0] }}">{{ ENC[e.encaje][1] }}</span>{% if e.frena_ventas %} <span class="tag r">Frena ventas</span>{% endif %}</td>
+    <td class="num">{{ '%g'|format(e.importancia) }}</td><td class="num">{{ e.clientes }}</td><td class="num"><b>{{ '%g'|format(e.oportunidad) }}</b></td></tr>{% endfor %}
+  </tbody></table></div></section>
+
+{% elif tab == 'versiones' %}
+{% if borrador %}
+<form class="card pad" method="post" action="/roadmap/versiones/{{ borrador.id }}/aplicar">
+  <div class="row between"><div class="col" style="gap:2px"><h2>Propuesta v{{ borrador.version }} de GuardIA</h2>
+    <span class="small muted">Calculada con el lienzo maestro v{{ listo.version }}{% if borrador.motivo %} · motivo: {{ borrador.motivo }}{% endif %}. Lo aprobado y lo que ya es proyecto no cambia. Desmarca lo que no quieras aplicar.</span></div></div>
+  <div class="tbl"><table><thead><tr><th style="width:36px"></th><th>Cambio</th><th>Sprint de valor</th><th>Por qué</th></tr></thead><tbody>
+  {% for c in borrador.cambios %}{% set s = borrador.propuesta[c.nuevo] if c.nuevo is not none else none %}
+    <tr class="{{ 'muted' if c.tipo == 'igual' }}"><td><input type="checkbox" name="cambio" value="{{ c.clave }}" checked {{ 'disabled' if not puede }} aria-label="Aplicar {{ c.titulo }}"></td>
+      <td><span class="tag {{ {'nueva': 'g', 'cambia': 'o', 'sale': 'r', 'igual': 'n'}[c.tipo] }}">{{ {'nueva': 'Nueva', 'cambia': 'Cambia', 'sale': 'Sale', 'igual': 'Igual'}[c.tipo] }}</span></td>
+      <td><b>{{ c.titulo }}</b>{% if s %}<div class="small muted">{{ s.carril }} · {{ horizontes[s.horizonte] }} · valor {{ '%g'|format(s.valor) }} · {{ s.esfuerzo }} pts · {{ s.epicas|length }} épica(s) de {{ s.iniciativas|length }} cluster(s){% if s.fundacion %} · incluye fundación{% endif %}</div>
+        {% if vista == 'equipo' %}<div class="small">{% for e in s.epicas %}{{ e.nombre }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}{% endif %}</td>
+      <td class="small">{{ c.detalle }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if puede %}<div class="row" style="justify-content:flex-end;gap:8px">
+    <button class="btn ghost" formaction="/roadmap/versiones/{{ borrador.id }}/descartar">Descartar propuesta</button>
+    <button class="btn yellow">{{ icon('ok', 15) }}Aplicar lo marcado</button></div>{% endif %}
+</form>{% endif %}
+<section class="card pad"><h2>Historial de versiones</h2>
+  {% if versiones %}<div class="tbl"><table><thead><tr><th>Versión</th><th>Estado</th><th>Fecha</th><th>Motivo</th><th class="num">Tarjetas</th></tr></thead><tbody>
+  {% for v in versiones %}<tr><td><b>v{{ v.version }}</b></td><td><span class="tag {{ {'aplicada': 'g', 'borrador': 'o', 'descartada': 'n'}[v.estado] }}">{{ v.estado|capitalize }}</span></td>
+    <td class="small">{{ hora_local(v.aplicada_en or v.creado) }}</td><td class="small">{{ v.motivo or '—' }}</td><td class="num">{{ (v.foto.tarjetas or [])|length if v.foto else '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="muted small">Sin versiones todavía.</p>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block modals %}
+{% if puede %}
+<div class="overlay" id="rm-recalc"><form class="modal" method="post" action="/roadmap/recalcular" style="max-width:600px">
+  <div class="mh"><h2>Recalcular el roadmap</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <p style="margin:0">GuardIA vuelve a consolidar el lienzo maestro con toda la evidencia actual y propone los sprints de valor. Corre en segundo plano y por partes: si algo falla, retoma donde se quedó.</p>
+    <p class="small muted" style="margin:0">No se aplica solo: te muestra qué cambió y por qué, y tú decides. Las tarjetas aprobadas o que ya son proyecto no se tocan.</p>
+    <div class="field"><label>Motivo <span class="muted small">(opcional)</span></label><input class="input" name="motivo" maxlength="300" placeholder="Ej. Círculo de diciembre con 12 propuestas de valor nuevas"></div>
+  </div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn yellow">{{ icon('ia', 15) }}Recalcular</button></div>
+</form></div>{% endif %}
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}{% from "_ui.html" import icon with context %}
+{% block title %}{{ t.titulo }} · Sprint de valor{% endblock %}
+{% set ENC = {'cubierto': ('g', 'Cubierto'), 'parcial': ('o', 'A medias'), 'hueco': ('r', 'Hueco')} %}
+{% set EST_TAG = {'propuesta': 'n', 'aprobada': 'b', 'proyecto': 'g', 'descartada': 'n'} %}
+{% block content %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small"><a href="/roadmap">Roadmap de valor</a> · {{ t.carril }} · {{ horizontes[t.horizonte] }}</span>
+    <h1 style="margin:0">{{ t.titulo }}</h1>
+    {% if t.resultado %}<span>{{ t.resultado }}</span>{% endif %}
+    {% if t.indicador %}<span class="small muted">Indicador de éxito: <b>{{ t.indicador }}</b></span>{% endif %}</div>
+  <div class="row" style="gap:8px;flex-wrap:wrap"><span class="tag {{ EST_TAG[t.estado] }}">{{ estados[t.estado] }}</span>
+    {% if puede and t.estado in ('propuesta', 'aprobada') %}<button class="btn sm soft" type="button" data-open="rt-datos">{{ icon('edit', 14) }}Editar</button>{% endif %}</div>
+</div>
+
+<section class="card pad rt-kpis">
+  <div><span class="small muted">Valor</span><b>{{ '%g'|format(t.valor|float) }}</b></div>
+  <div><span class="small muted">Esfuerzo</span><b>{{ '%g'|format(t.esfuerzo|float) }} pts</b></div>
+  <div><span class="small muted">Épicas</span><b>{{ t.epicas|length }}</b></div>
+  <div><span class="small muted">Clusters</span><b>{{ t.iniciativas|length }}</b></div>
+  <div><span class="small muted">Elementos del lienzo</span><b>{{ t.elementos|length }}</b></div>
+  {% if avance %}<div><span class="small muted">Proyecto PR-{{ t.proyecto_id }}</span><b>{{ avance.pct }}%</b><span class="small muted">{{ avance.etapa }} · {{ avance.hechas }}/{{ avance.total }} tareas</span></div>{% endif %}
+</section>
+{% if t.por_que %}<p class="small muted" style="margin:0">{{ t.por_que }}</p>{% endif %}
+
+{% if puede %}
+<section class="card pad"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+  {% if t.estado == 'propuesta' %}<form method="post" action="/roadmap/tarjetas/{{ t.id }}/decidir"><input type="hidden" name="accion" value="aprobar"><button class="btn dark">{{ icon('ok', 15) }}Aprobar</button></form>{% endif %}
+  {% if t.estado in ('propuesta', 'aprobada') %}
+    <form method="post" action="/roadmap/tarjetas/{{ t.id }}/proyecto"><button class="btn yellow" {{ 'disabled' if not t.epicas }}>{{ icon('target', 15) }}Convertir en proyecto</button></form>
+    {% if t.estado == 'aprobada' %}<form method="post" action="/roadmap/tarjetas/{{ t.id }}/decidir"><input type="hidden" name="accion" value="reabrir"><button class="btn soft">Volver a propuesta</button></form>{% endif %}
+    <form method="post" action="/roadmap/tarjetas/{{ t.id }}/decidir"><input type="hidden" name="accion" value="descartar"><button class="btn ghost">Descartar</button></form>
+  {% elif t.estado == 'proyecto' %}<a class="btn dark" href="/proyectos/{{ t.proyecto_id }}">Ver proyecto PR-{{ t.proyecto_id }}</a>{% endif %}
+  <form method="post" action="/roadmap/tarjetas/{{ t.id }}/decidir" class="row" style="gap:6px;margin-left:auto"><input type="hidden" name="accion" value="horizonte">
+    <select class="input" name="horizonte" aria-label="Horizonte" style="width:150px">{% for k, n in horizontes.items() %}<option value="{{ k }}" {{ 'selected' if k == t.horizonte }}>{{ n }}</option>{% endfor %}</select>
+    <button class="btn soft">Mover</button></form>
+</div>
+<p class="small muted" style="margin:8px 0 0">Aprobar, editar o cambiar sus épicas la deja fija: el recálculo ya no la cambia. Al convertirla en proyecto, sus historias quedan como tareas y su avance regresa solo al roadmap.</p>
+</section>{% endif %}
+
+<div class="rt-cols">
+<section class="card pad">
+  <div class="row between"><h2>Épicas del sprint</h2><span class="small muted">{{ '%g'|format(t.esfuerzo|float) }} pts</span></div>
+  {% for e in t.epicas %}
+  <details class="rt-ep" {{ 'open' if loop.first }}>
+    <summary><b>{{ e.nombre }}</b>{% if e.fundacion %} <span class="tag b">Fundación</span>{% endif %} <span class="small muted">· {{ e.prioridad }} · {{ e.esfuerzo }} pts · valor {{ '%g'|format(e.valor or 0) }}</span>
+      {% if editable %}<form method="post" action="/roadmap/tarjetas/{{ t.id }}/epicas" style="display:inline;margin-left:8px"><input type="hidden" name="quitar" value="{{ e.id }}"><button class="btn sm ghost" title="Quitar del sprint">Quitar</button></form>{% endif %}</summary>
+    <div class="small">{{ e.objetivo }}</div>
+    {% if e.metrica %}<div class="small muted">Métrica: {{ e.metrica }}</div>{% endif %}
+    {% if e.clusters %}<div class="small muted">Clusters: {{ e.clusters|join(' · ') }}</div>{% endif %}
+    {% if e.historias %}<ol class="rt-hist small">{% for h in e.historias %}<li><b>Como</b> {{ h.como }}, <b>quiero</b> {{ h.quiero }}, <b>para</b> {{ h.para }} <span class="tag n">{{ h.estimacion }}</span>
+      {% if h.criterios %}<ul>{% for c in h.criterios %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}</ol>{% endif %}
+  </details>
+  {% else %}<p class="muted small">Sin épicas.</p>{% endfor %}
+  {% if editable and libres %}
+  <form method="post" action="/roadmap/tarjetas/{{ t.id }}/epicas" class="row" style="gap:8px;margin-top:10px">
+    <select class="input" name="agregar" aria-label="Épica para agregar" style="flex:1">{% for e in libres|sort(attribute='valor', reverse=True) %}<option value="{{ e.id }}">{{ e.id }} · {{ e.nombre|truncate(80) }} · valor {{ '%g'|format(e.valor) }} · {{ e.esfuerzo }} pts{{ ' · fundación' if e.fundacion }}</option>{% endfor %}</select>
+    <button class="btn soft">{{ icon('plus', 14) }}Agregar épica</button></form>{% endif %}
+</section>
+
+<section class="card pad">
+  <h2>Qué resuelve del lienzo</h2>
+  {% for x in t.elementos %}<div class="rt-el"><span class="rm-id">{{ x.id }}</span><span>{{ x.texto }} <span class="small muted">· {{ nombre_bloque.get(x.bloque, x.bloque) }}</span></span>
+    <span class="tag {{ ENC[x.encaje][0] }}">{{ ENC[x.encaje][1] }}</span><span class="rm-op">{{ '%g'|format(x.oportunidad) }}</span></div>
+    {% set e = por_id.get(x.id) %}{% if e and e.evidencia %}<div class="small muted rt-cita">«{{ (e.evidencia|selectattr('cita')|map(attribute='cita')|first or e.evidencia[0].origen)|truncate(180) }}» · {{ e.clientes }} cliente{{ 's' if e.clientes != 1 }}</div>{% endif %}
+  {% else %}<p class="muted small">Sin elementos ligados.</p>{% endfor %}
+  {% if inis %}<h3 style="margin:14px 0 6px">Clusters de origen</h3>
+    <ul class="small">{% for i in t.iniciativas %}{% if inis.get(i) %}<li><a href="/circulo/{{ inis[i].circulo_id }}">#{{ inis[i].orden }} · {{ inis[i].titulo }}</a></li>{% endif %}{% endfor %}</ul>{% endif %}
+</section>
+</div>
+{% endblock %}
+{% block modals %}
+{% if puede and t.estado in ('propuesta', 'aprobada') %}
+<div class="overlay" id="rt-datos"><form class="modal" method="post" action="/roadmap/tarjetas/{{ t.id }}/decidir" style="max-width:620px"><input type="hidden" name="accion" value="datos">
+  <div class="mh"><h2>Editar sprint de valor</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <div class="field"><label>Resultado (título)</label><input class="input" name="titulo" value="{{ t.titulo }}" required maxlength="200"></div>
+    <div class="field"><label>Qué logra el cliente</label><textarea class="input" name="resultado" rows="3" maxlength="1000">{{ t.resultado }}</textarea></div>
+    <div class="field"><label>Indicador de éxito</label><input class="input" name="indicador" value="{{ t.indicador }}" maxlength="300"></div>
+    <div class="field"><label>Módulo (carril)</label><select class="input" name="carril">{% for c in carriles %}<option {{ 'selected' if c == t.carril }}>{{ c }}</option>{% endfor %}</select></div>
+    <p class="small muted" style="margin:0">Al guardar, la tarjeta queda fija: el recálculo ya no la cambia.</p>
+  </div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Guardar</button></div>
+</form></div>{% endif %}
+{% endblock %}

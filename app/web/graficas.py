@@ -315,3 +315,38 @@ def cabra(serie, grande: bool = True) -> Markup:
                  f'fill="{TEXTO2}">Sin capturas ni meta en estas semanas</text>')
     s.append("</svg>")
     return Markup("".join(s))
+
+
+def mapa_oportunidades(puntos: list[dict], ancho: int = 760, alto: int = 420) -> Markup:
+    """Mapa de oportunidades (Outcome-Driven Innovation): importancia para el cliente contra qué tan resuelto está hoy.
+    Arriba a la izquierda queda lo importante y sin resolver: lo que se ataca primero."""
+    colores = {"trabajos": "#1D4ED8", "frustraciones": "#DC2626", "alegrias": "#16A34A"}
+    x0, x1, y0, y1 = 56, ancho - 20, 34, alto - 46
+    X = lambda v: x0 + (0.04 + v * 0.92) * (x1 - x0)           # margen interior: los puntos no se montan en el borde
+    Y = lambda v: y1 - (0.04 + v / 10 * 0.92) * (y1 - y0)
+    s = [f'<svg viewBox="0 0 {ancho} {alto}" width="100%" role="img" aria-label="Mapa de oportunidades: importancia contra qué tan resuelto está">',
+         f'<rect x="{x0}" y="{y0}" width="{(x1 - x0) / 2:.1f}" height="{(y1 - y0) / 2:.1f}" fill="#FEF2F2"/>',
+         f'<text x="{x0 + 4}" y="{y0 - 10}" font-size="12" font-weight="700" fill="#B91C1C">Atacar primero: importante y sin resolver</text>',
+         f'<text x="{x1 - 4}" y="{y0 - 10}" font-size="12" font-weight="700" fill="#15803D" text-anchor="end">Fortaleza: importante y resuelto</text>',
+         f'<text x="{x0 + 8}" y="{y1 - 8}" font-size="12" fill="{TEXTO2}">Poco importante y sin resolver</text>',
+         f'<text x="{x1 - 8}" y="{y1 - 8}" font-size="12" fill="{TEXTO2}" text-anchor="end">Resuelto de más</text>',
+         f'<line x1="{(x0 + x1) / 2:.1f}" y1="{y0}" x2="{(x0 + x1) / 2:.1f}" y2="{y1}" stroke="#D5DCE1" stroke-dasharray="4 4"/>',
+         f'<line x1="{x0}" y1="{(y0 + y1) / 2:.1f}" x2="{x1}" y2="{(y0 + y1) / 2:.1f}" stroke="#D5DCE1" stroke-dasharray="4 4"/>',
+         f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="none" stroke="#C9D2D8"/>']
+    for v in (0, 2.5, 5, 7.5, 10):
+        s.append(f'<text x="{x0 - 8}" y="{Y(v) + 4:.1f}" font-size="11" fill="{TEXTO2}" text-anchor="end">{v:g}</text>')
+    for v, et in ((0, "No resuelto"), (0.5, "A medias"), (1, "Resuelto")):
+        s.append(f'<text x="{X(v):.1f}" y="{y1 + 18}" font-size="11" fill="{TEXTO2}" text-anchor="middle">{et}</text>')
+    s.append(f'<text x="{(x0 + x1) / 2:.1f}" y="{alto - 6}" font-size="12" fill="{TEXTO2}" text-anchor="middle">Qué tan resuelto está hoy →</text>')
+    s.append(f'<text x="16" y="{(y0 + y1) / 2:.1f}" font-size="12" fill="{TEXTO2}" text-anchor="middle" transform="rotate(-90 16 {(y0 + y1) / 2:.1f})">Importancia para el cliente →</text>')
+    import random
+    rnd = random.Random(7)  # dispersión estable para que no se encimen los puntos con el mismo valor
+    for p in sorted(puntos, key=lambda p: -p["r"]):
+        cx = X(min(max(p["x"] + rnd.uniform(-0.035, 0.035), 0), 1))
+        cy = Y(min(max(p["y"] + rnd.uniform(-0.18, 0.18), 0), 10))
+        r = 4 + min(p["r"], 30) / 3
+        s.append(f'<a href="#el-{escape(p["id"])}"><circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{colores.get(p["bloque"], "#64748B")}" '
+                 f'fill-opacity=".55" stroke="#fff"><title>{escape(p["id"])} · {escape(p["texto"])} · oportunidad {p["r"]:g} · '
+                 f'{p["clientes"]} cliente(s)</title></circle></a>')
+    s.append("</svg>")
+    return Markup("".join(s))

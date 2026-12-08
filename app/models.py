@@ -1554,3 +1554,75 @@ class Daily(Base):
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     confirmado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
     confirmado_en: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+# ---------------------------------------------------------------- roadmap de valor (Innovación)
+
+class LienzoMaestro(Base):
+    """Lienzo de propuesta de valor consolidado de TODAS las propuestas: cada componente (trabajos, frustraciones,
+    alegrías, productos, aliviadores, creadores, diferenciadores, hipótesis) en su bloque, con su evidencia, encaje y
+    puntaje de oportunidad, más el backlog de épicas ligado a esos elementos. Versionado: cada recálculo es uno nuevo."""
+    __tablename__ = "lienzos_maestros"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    estado: Mapped[str] = mapped_column(String(12), default="pendiente")  # pendiente | corriendo | listo | error
+    etapa: Mapped[str] = mapped_column(String(30), default="")
+    progreso: Mapped[dict] = mapped_column(JSON, default=dict)   # {etapa: {estado, intentos, error}} + datos intermedios
+    insumos: Mapped[dict] = mapped_column(JSON, default=dict)    # propuestas e iniciativas que entraron
+    bloques: Mapped[dict] = mapped_column(JSON, default=dict)    # {bloque: [elementos maestros]}
+    epicas: Mapped[list] = mapped_column(JSON, default=list)     # backlog de épicas consolidado
+    error: Mapped[str] = mapped_column(String(500), default="")
+    latido: Mapped[datetime | None] = mapped_column(DateTime)
+    creado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    actualizado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+ROADMAP_HORIZONTES = {"ahora": "Ahora", "siguiente": "Siguiente", "despues": "Después"}
+ROADMAP_ESTADOS = {"propuesta": "Propuesta", "aprobada": "Aprobada", "proyecto": "En proyecto", "descartada": "Descartada"}
+
+
+class RoadmapTarjeta(Base):
+    """Sprint de valor: un resultado para el cliente que combina épicas de uno o varios clusters. Vive en un carril
+    (módulo) y un horizonte. Propuesta = la recalcula GuardIA; aprobada o en proyecto = fija (no se recalcula)."""
+    __tablename__ = "roadmap_tarjetas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    titulo: Mapped[str] = mapped_column(String(200))
+    resultado: Mapped[str] = mapped_column(Text, default="")
+    indicador: Mapped[str] = mapped_column(String(300), default="")
+    por_que: Mapped[str] = mapped_column(Text, default="")
+    carril: Mapped[str] = mapped_column(String(60), default="")
+    horizonte: Mapped[str] = mapped_column(String(12), default="despues", index=True)
+    estado: Mapped[str] = mapped_column(String(12), default="propuesta", index=True)
+    orden: Mapped[int] = mapped_column(Integer, default=0)
+    valor: Mapped[float] = mapped_column(Numeric(10, 2), default=0)
+    esfuerzo: Mapped[float] = mapped_column(Numeric(10, 2), default=0)
+    epicas: Mapped[list] = mapped_column(JSON, default=list)       # claves crudas de épica ("pv12:E3") que la forman
+    elementos: Mapped[list] = mapped_column(JSON, default=list)    # elementos del lienzo que atiende (texto + bloque + id)
+    iniciativas: Mapped[list] = mapped_column(JSON, default=list)  # clusters de origen
+    mci_id: Mapped[int | None] = mapped_column(ForeignKey("mci.id"))
+    lienzo_id: Mapped[int | None] = mapped_column(ForeignKey("lienzos_maestros.id"))
+    proyecto_id: Mapped[int | None] = mapped_column(ForeignKey("proyectos.id"))
+    decidido_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    decidido_en: Mapped[datetime | None] = mapped_column(DateTime)
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    actualizado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    mci: Mapped[Mci | None] = relationship()
+    proyecto: Mapped["Proyecto | None"] = relationship()
+
+
+class RoadmapVersion(Base):
+    """Foto de cada recálculo del roadmap: qué propuso GuardIA, qué cambió contra el anterior y qué se aplicó."""
+    __tablename__ = "roadmap_versiones"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    estado: Mapped[str] = mapped_column(String(12), default="borrador")  # borrador | aplicada | descartada
+    lienzo_id: Mapped[int | None] = mapped_column(ForeignKey("lienzos_maestros.id"))
+    motivo: Mapped[str] = mapped_column(String(300), default="")
+    propuesta: Mapped[list] = mapped_column(JSON, default=list)   # tarjetas propuestas en este recálculo
+    cambios: Mapped[list] = mapped_column(JSON, default=list)     # diferencias contra lo vigente, con su porqué
+    foto: Mapped[dict] = mapped_column(JSON, default=dict)        # roadmap completo y madurez al aplicar
+    creado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    aplicada_en: Mapped[datetime | None] = mapped_column(DateTime)

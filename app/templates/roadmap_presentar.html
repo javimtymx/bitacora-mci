@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% from "_ui.html" import icon with context %}
+{% block title %}Roadmap de valor · presentación{% endblock %}
+{# Vista para presentar al socio: lo esencial en páginas que se imprimen o se guardan como PDF (Ctrl+P). #}
+{% block content %}
+<div class="rp no-print-top row between"><span class="small muted">Vista para presentar · imprime o guarda como PDF con Ctrl+P</span>
+  <button class="btn soft sm" type="button" onclick="window.print()">{{ icon('doc', 14) }}Imprimir / PDF</button></div>
+
+<section class="rp-pag">
+  <span class="rp-cap">Roadmap de valor · OneCore</span>
+  <h1>De lo que piden los clientes a lo que construimos</h1>
+  <p class="rp-lead">El roadmap sale de la evidencia: {{ (listo.insumos.propuestas or [])|length if listo else 0 }} propuesta(s) de valor de los clusters del Círculo de innovación, consolidadas en un solo lienzo.
+    GuardIA califica cada necesidad del cliente por qué tan importante es y qué tan resuelta está hoy; las prioridades salen de ahí, no de ocurrencias.</p>
+  {% if listo %}<div class="rp-kpis">
+    <div><b>{{ encaje.hueco or 0 }}</b><span>huecos: nadie los resuelve hoy</span></div>
+    <div><b>{{ encaje.parcial or 0 }}</b><span>resueltos a medias</span></div>
+    <div><b>{{ encaje.cubierto or 0 }}</b><span>ya cubiertos: mensaje comercial</span></div>
+    <div><b>{{ tarjetas|length }}</b><span>sprints de valor en el roadmap</span></div>
+  </div>{% endif %}
+</section>
+
+{% if mapa_svg %}<section class="rp-pag">
+  <span class="rp-cap">Dónde está la oportunidad</span><h2>Mapa de oportunidades</h2>
+  <p class="small muted">Arriba a la izquierda: importante para el cliente y sin resolver. Eso se ataca primero.</p>
+  <div class="rm-mapa">{{ mapa_svg }}</div>
+  <ol class="rp-top">{% for e in top %}<li><b>{{ e.texto }}</b> <span class="muted">· {{ e.clientes }} cliente(s) · oportunidad {{ '%g'|format(e.oportunidad) }}{{ ' · frena ventas' if e.frena_ventas }}</span></li>{% endfor %}</ol>
+</section>{% endif %}
+
+<section class="rp-pag">
+  <span class="rp-cap">Hacia dónde vamos</span><h2>Roadmap Ahora · Siguiente · Después</h2>
+  {% if tarjetas %}<div class="rm-grid" style="--n:{{ horizontes|length }}">
+    <div></div>{% for k, n in horizontes.items() %}<div class="rm-hz">{{ n }}</div>{% endfor %}
+    {% for c in carriles %}<div class="rm-carril">{{ c }}</div>
+      {% for k in horizontes %}<div class="rm-celda">{% for t in tarjetas if t.carril == c and t.horizonte == k %}
+        <div class="rm-card {{ t.estado }}"><b>{{ t.titulo }}</b>{% if t.resultado %}<span class="small">{{ t.resultado|truncate(120) }}</span>{% endif %}
+          {% if t.indicador %}<span class="small muted">Se mide: {{ t.indicador|truncate(90) }}</span>{% endif %}
+          {% set av = avances.get(t.id) %}{% if av %}<span class="small">En proyecto · {{ av.pct }}%</span>{% endif %}</div>{% endfor %}</div>{% endfor %}
+    {% endfor %}</div>{% else %}<p class="muted">Aún no hay tarjetas aplicadas.</p>{% endif %}
+</section>
+
+{% if madurez %}<section class="rp-pag">
+  <span class="rp-cap">Qué tan maduros estamos</span><h2>Madurez de valor por módulo</h2>
+  <p class="small muted">Cuánto del valor que piden los clientes cubrimos hoy, y cuánto al cumplir Ahora + Siguiente.</p>
+  <div class="tbl"><table class="rm-mad"><thead><tr><th>Módulo</th><th>Hoy</th><th>Con el roadmap</th></tr></thead><tbody>
+  {% for m in madurez %}<tr><td><b>{{ m.carril }}</b></td>
+    <td><div class="rm-barra"><span style="width:{{ m.hoy }}%"></span></div><span class="small">{{ m.hoy }}% · {{ m.nivel }}</span></td>
+    <td><div class="rm-barra fut"><span style="width:{{ m.con_roadmap }}%"></span><i style="width:{{ m.hoy }}%"></i></div><span class="small">{{ m.con_roadmap }}% · {{ m.nivel_futuro }}</span></td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="rp-lead" style="margin-top:14px"><b>GuardIA propone, la persona decide.</b> Cada recálculo se guarda como versión: se puede ver qué cambió, por qué y qué se decidió.</p>
+</section>{% endif %}
+{% endblock %}
