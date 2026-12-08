@@ -366,6 +366,43 @@ def version_mci(mid: int, request: Request, descripcion: str = Form(...), meta: 
     return ir("/admin/catalogo")
 
 
+@router.post("/mci/{mid}/nombre")
+def renombrar_mci(mid: int, request: Request, nombre: str = Form(...), motivo: str = Form(""),
+                  db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
+    """El nombre no es la meta: se puede corregir sin versión nueva. Queda en la auditoría con el nombre anterior."""
+    m = db.get(Mci, mid)
+    if not m:
+        raise HTTPException(404)
+    nuevo = " ".join(nombre.split())[:200]
+    if len(nuevo) < 3:
+        flash(request, "El nombre debe tener al menos 3 letras.", "error")
+        return ir("/admin/catalogo")
+    if nuevo != m.nombre:
+        auditar(db, "renombrar", "mci", m.id, u.id, antes=m.nombre, despues=nuevo, motivo=motivo.strip()[:300])
+        m.nombre = nuevo
+        db.commit()
+        flash(request, f"La MCI ahora se llama «{nuevo}». Sus metas, versiones y compromisos no cambian.")
+    return ir("/admin/catalogo")
+
+
+@router.post("/predictivas/{pid}/nombre")
+def renombrar_predictiva(pid: int, request: Request, nombre: str = Form(...), motivo: str = Form(""),
+                         db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
+    p = db.get(Predictiva, pid)
+    if not p:
+        raise HTTPException(404)
+    nuevo = " ".join(nombre.split())[:200]
+    if len(nuevo) < 3:
+        flash(request, "El nombre debe tener al menos 3 letras.", "error")
+        return ir("/admin/catalogo")
+    if nuevo != p.nombre:
+        auditar(db, "renombrar", "predictiva", p.id, u.id, antes=p.nombre, despues=nuevo, motivo=motivo.strip()[:300])
+        p.nombre = nuevo
+        db.commit()
+        flash(request, f"La medida ahora se llama «{nuevo}». Sus metas, capturas y compromisos no cambian.")
+    return ir("/admin/catalogo")
+
+
 @router.post("/mci/{mid}/retirar")
 def retirar_mci(mid: int, request: Request, motivo: str = Form(""), confirmo: str = Form(""), volver: str = Form(""),
                 db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):

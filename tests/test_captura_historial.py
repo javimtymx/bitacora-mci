@@ -100,3 +100,22 @@ def test_pantalla_captura_en_grid(manuel, db):
     db.expire_all()
     assert db.scalar(select(Medicion).where(Medicion.version_id.in_(vp), Medicion.periodo == sems[-5])).valor == 9
     assert any(e.motivo == "Faltaba un registro" and e.antes["valor"] == 1 for e in ch.bitacora(db, "pred", p.id))
+
+
+def test_renombrar_mci_y_predictiva(admin, manuel, db):
+    from app.models import Auditoria
+    m, p = _pred_de_manuel(db)
+    html = admin.get("/admin/catalogo").text
+    assert f'data-open="ren-mci-{m.id}"' in html and f'id="ren-pred-{p.id}"' in html
+    antes = m.nombre
+    admin.post(f"/admin/mci/{m.id}/nombre", data={"nombre": "  Venta   Nueva Corporativa ", "motivo": "Plan 2027"})
+    admin.post(f"/admin/predictivas/{p.id}/nombre", data={"nombre": "Cotizaciones cross selling"})
+    db.expire_all()
+    assert db.get(type(m), m.id).nombre == "Venta Nueva Corporativa"
+    assert db.get(type(p), p.id).nombre == "Cotizaciones cross selling"
+    a = db.scalar(select(Auditoria).where(Auditoria.accion == "renombrar", Auditoria.entidad == "mci", Auditoria.entidad_id == m.id))
+    assert a.detalle["antes"] == antes and a.detalle["motivo"] == "Plan 2027"
+    # solo Dirección / admin
+    r = manuel.post(f"/admin/mci/{m.id}/nombre", data={"nombre": "Otro nombre"}, follow_redirects=False)
+    db.expire_all()
+    assert db.get(type(m), m.id).nombre == "Venta Nueva Corporativa"

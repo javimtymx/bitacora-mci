@@ -7,7 +7,7 @@
   <form method="get" action="/admin/catalogo"><label class="check small"><input type="checkbox" name="borradas" value="1" {{ 'checked' if borradas }} onchange="this.form.submit()">Ver borradas{% if n_borradas %} ({{ n_borradas }}){% endif %}</label></form></div>
 {% for m in mcis %}{% set v = vigente(m.versiones) %}
 <section class="card pad" {{ 'style=opacity:.6' if not m.activo }}>
-  <div class="row between"><div class="col" style="gap:2px"><span class="muted small">{{ m.area.nombre }} · {{ m.clave }}{% if m.dueno %} · dueño: {{ m.dueno.nombre }}{% endif %}</span><h2>{{ m.nombre }}{% if not m.activo %} <span class="tag n">borrada</span>{% endif %}</h2></div>
+  <div class="row between"><div class="col" style="gap:2px"><span class="muted small">{{ m.area.nombre }} · {{ m.clave }}{% if m.dueno %} · dueño: {{ m.dueno.nombre }}{% endif %}</span><h2 class="cat-nom">{{ m.nombre }}<button type="button" class="cat-ren" data-open="ren-mci-{{ m.id }}" title="Cambiar el nombre" aria-label="Cambiar el nombre de {{ m.nombre }}">{{ icon('edit', 14) }}</button>{% if not m.activo %} <span class="tag n">borrada</span>{% endif %}</h2></div>
     <div class="row">{% if u.rol == 'admin' %}{% if m.activo %}<button class="btn sm ghost" data-open="borrar-mci-{{ m.id }}">Borrar MCI</button>{% else %}<form method="post" action="/admin/mci/{{ m.id }}/reactivar"><button class="btn sm soft">Reactivar</button></form>{% endif %}{% endif %}<button class="btn sm soft" data-open="v-mci-{{ m.id }}">Nueva versión de la meta</button><button class="btn sm soft" data-open="n-pred-{{ m.id }}">{{ icon('plus') }}Medida predictiva</button></div></div>
   {% if v %}<div class="small">v{{ v.version }} · {{ v.descripcion }} · meta <b>{{ valor(v.meta, v.unidad, 3) }}</b> ({{ v.periodicidad }}) · {{ 'acumulado de ' ~ (v.linea_base if v.linea_base is not none else '—') ~ ' al ' ~ fmt_fecha(v.fecha_meta) if v.tipo_meta=='acumulado' else 'nivel semanal' }} · vigente desde {{ fmt_fecha(v.vigente_desde) }}</div>
   {% set rs = resumenes.get(m.id) %}{% if rs %}<div class="small"><span class="tag b">{{ fuentes[rs.fuente] }}</span> Base {{ rs.periodo_base }}{% if u.puede_confidencial and rs.base %} · promedio ${{ '{:,.0f}'.format(rs.base) }}/mes · actual ${{ '{:,.0f}'.format(rs.actual or 0) }}{% endif %} · se mide solo cada día después de sincronizar CFDI</div>{% endif %}
@@ -16,7 +16,7 @@
     <ul>{% for x in m.versiones|reverse %}<li>v{{ x.version }} · {{ x.meta }} {{ x.unidad }} · {{ fmt_fecha(x.vigente_desde) }} – {{ fmt_fecha(x.vigente_hasta) }} · {{ x.motivo_cambio }}</li>{% endfor %}</ul></details>{% endif %}
   <div class="tbl"><table><thead><tr><th>Medida predictiva</th><th>Versión vigente</th><th>Meta semanal</th><th>Fuente</th><th>Desde</th><th></th></tr></thead><tbody>
   {% for p in m.predictivas if p.activo or borradas %}{% set pv = vigente(p.versiones) %}<tr class="{{ '' if p.activo else 'hl' }}">
-    <td><b>{{ p.nombre }}</b>{% if not p.activo %} <span class="tag n">retirada</span>{% endif %}<div class="muted small">{{ pv.descripcion if pv }}</div></td>
+    <td><b>{{ p.nombre }}</b><button type="button" class="cat-ren" data-open="ren-pred-{{ p.id }}" title="Cambiar el nombre" aria-label="Cambiar el nombre de {{ p.nombre }}">{{ icon('edit', 13) }}</button>{% if not p.activo %} <span class="tag n">retirada</span>{% endif %}<div class="muted small">{{ pv.descripcion if pv }}</div></td>
     <td>v{{ pv.version if pv }}</td><td>{{ valor(pv.meta_semanal, pv.unidad, 2) if pv and pv.meta_semanal is not none else '—' }}</td><td>{{ pv.fuente if pv }}</td><td>{{ fmt_fecha(pv.vigente_desde) if pv }}</td>
     <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm soft" data-open="v-pred-{{ p.id }}">Nueva versión</button>
       <form method="post" action="/admin/predictivas/{{ p.id }}/evidencia"><button class="btn sm ghost" title="Pedir transcripción como evidencia">{{ 'Evidencia: sí' if p.requiere_evidencia else 'Evidencia: no' }}</button></form>
@@ -26,6 +26,19 @@
 {% else %}<div class="card pad muted">No hay MCI. Corre <code>python -m app.cli seed</code> o crea la primera.</div>{% endfor %}
 {% endblock %}
 {% block modals %}
+{% macro renombrar(id, accion, tipo, nombre) %}
+<div class="overlay" id="{{ id }}"><form class="modal" method="post" action="{{ accion }}" style="max-width:560px">
+  <div class="mh"><h2>Cambiar nombre · {{ tipo }}</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <div class="field"><label>Nombre</label><input class="input" name="nombre" value="{{ nombre }}" required minlength="3" maxlength="200"></div>
+    <div class="field"><label>Motivo <span class="muted small">(opcional)</span></label><input class="input" name="motivo" maxlength="300" placeholder="Ej. Se alinea con el nombre del plan anual"></div>
+    <p class="small muted" style="margin:0">Solo cambia el nombre que se muestra. La meta, sus versiones, las capturas y los compromisos siguen igual. El cambio queda auditado con el nombre anterior.</p>
+  </div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Guardar nombre</button></div>
+</form></div>
+{% endmacro %}
+{% for m in mcis %}{{ renombrar('ren-mci-' ~ m.id, '/admin/mci/' ~ m.id ~ '/nombre', 'MCI', m.nombre) }}
+{% for p in m.predictivas %}{{ renombrar('ren-pred-' ~ p.id, '/admin/predictivas/' ~ p.id ~ '/nombre', 'medida predictiva', p.nombre) }}{% endfor %}{% endfor %}
 {% if u.rol == 'admin' %}{% for m in mcis if m.activo %}
 <div class="overlay" id="borrar-mci-{{ m.id }}"><form class="modal" method="post" action="/admin/mci/{{ m.id }}/retirar">
   <div class="mh"><h2>Borrar MCI</h2><button class="btn ghost" type="button" data-close style="width:42px;padding:0">{{ icon('x') }}</button></div>
