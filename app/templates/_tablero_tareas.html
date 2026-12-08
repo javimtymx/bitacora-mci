@@ -5,18 +5,12 @@
 {% macro inic(n) %}{{ n.split()|map('first')|join('')|upper|truncate(2, True, '') }}{% endmacro %}
 {% set puede_alta = responsables|length > 0 %}
 {% set volver = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
-{# Lápiz: atajo a la captura de indicadores (mismo guardado que Indicadores › Captura), sin salir del tablero. #}
-{% macro lapiz(campo, med, v, periodo_txt, titulo, dec=1, nota=False) %}
-<details class="tt-lapiz"><summary title="Capturar: {{ titulo|lower }}" aria-label="Capturar: {{ titulo|lower }}">{{ icon('edit', 14) }}</summary>
-  <form method="post" action="/indicadores/captura" class="tt-lapiz-f">
-    <input type="hidden" name="mes" value="{{ T.mes }}"><input type="hidden" name="semana" value="{{ T.sem }}"><input type="hidden" name="volver" value="{{ volver }}">
-    <b class="small">{{ titulo }} · {{ periodo_txt }}</b>
-    {% set mt = (v.meta if v.meta is defined else v.meta_semanal) if v else none %}{% if mt is not none %}<span class="small muted">Meta {{ valor(mt|float, v.unidad, dec) }}</span>{% endif %}
-    <input class="input" name="{{ campo }}" inputmode="decimal" required autocomplete="off" placeholder="Valor{{ ' (' ~ v.unidad ~ ')' if v and v.unidad }}" value="{{ '%g'|format(med.valor|float) if med else '' }}">
-    {% if nota %}<input class="input" name="{{ nota }}" maxlength="500" placeholder="Nota (opcional)" value="{{ med.nota or '' if med else '' }}">{% endif %}
-    {% if med %}<span class="small muted">Ya hay un valor capturado; al guardar se reemplaza.</span>{% endif %}
-    <button class="btn sm dark">{{ icon('ok', 13) }}Guardar</button>
-  </form></details>
+{# Lápiz: abre (encima del tablero) la captura por periodo de los últimos 3 meses con su bitácora de cambios.
+   Un punto naranja avisa que alguien corrigió un valor ya capturado en los últimos días. #}
+{% macro lapiz(tipo, obj, titulo) %}{% set rec = (cons.rec_mci if tipo == 'mci' else cons.rec_pred).get(obj.id) %}
+<a class="tt-lapiz-a {{ 'rec' if rec }}" href="/indicadores/historial/{{ tipo }}/{{ obj.id }}" data-pantalla="Captura · {{ obj.nombre }}"
+   title="{{ titulo }}: capturar {{ 'por mes' if tipo == 'mci' else 'semana por semana' }} y ver el histórico{% if rec %} · se modificó un valor el {{ hora_local(rec.creado) }}{% endif %}"
+   aria-label="Capturar {{ titulo|lower }}">{{ icon('edit', 14) }}{% if rec %}<i class="tt-rec" aria-hidden="true"></i>{% endif %}</a>
 {% endmacro %}
 {% macro dato(med, v, dec=1) %}<span class="tt-dato {{ '' if med else 'vacio' }}">{{ valor(med.valor|float, v.unidad if v else '', dec) if med else 'sin capturar' }}</span>{% endmacro %}
 <div data-vista-panel="tablero" hidden class="tt" data-area="{{ sel.id }}" data-viernes="{{ viernes.isoformat() if viernes else '' }}" data-yo="{{ u.id }}">
@@ -36,7 +30,7 @@
       <span class="small muted">{{ nombre_mes(T.mes) }}:</span>
       {% if pm and pm.valor is not none %}<span class="tag {{ 'g' if pm.brecha is not none and pm.brecha >= 0 else ('r' if pm.brecha is not none else 'n') }}" title="Valor del mes{{ ' / esperado a la fecha' if pm.objetivo is not none }}">{{ valor(pm.valor, m.v.unidad if m.v else '', m.dec) }}{% if pm.objetivo is not none %} / {{ valor(pm.objetivo, m.v.unidad if m.v else '', m.dec) }}{% endif %}</span>{{ racha_tag(m.racha[0], m.racha[1]) }}
       {% else %}<span class="tt-dato vacio">sin capturar</span>{% endif %}
-      {% if m.auto %}<span class="small muted">· se mide solo</span>{% elif T.puede(u, m.mci) %}{{ lapiz('valor_' ~ m.mci.id, m.med, m.v, nombre_mes(T.mes), 'Resultado de la MCI', m.dec, 'nota_' ~ m.mci.id) }}{% endif %}</span>
+      {% if m.auto %}<span class="small muted">· se mide solo</span>{% elif T.puede(u, m.mci) %}{{ lapiz('mci', m.mci, 'Resultado de la MCI') }}{% endif %}</span>
     {% if u.rol == 'admin' %}<button type="button" class="tt-borrar" data-open="borrar-mci-{{ m.mci.id }}" title="Borrar esta MCI (solo administrador)" aria-label="Borrar MCI">{{ icon('x', 14) }}</button>{% endif %}
   {% else %}Compromisos sin medida predictiva{% endif %}</div>
   {% if m.mci and u.rol == 'admin' %}
@@ -59,7 +53,7 @@
         {% if ce and ce.valor is not none %}<span class="tag {{ ce.estado }}">{{ valor(ce.valor, g.v.unidad if g.v else '', 1) }}{% if ce.meta is not none %} / {{ valor(ce.meta, g.v.unidad if g.v else '', 1) }}{% endif %}</span>
           {% if ce.falta is not none %}<span class="small {{ 'tt-ok' if ce.falta == 0 else 'muted' }}">{{ 'Meta alcanzada' if ce.falta == 0 else 'faltan ' ~ valor(ce.falta, '', 1) }}</span>{% endif %}
         {% else %}<span class="tt-dato vacio">sin capturar</span>{% endif %}
-        {% if T.puede(u, m.mci) %}{{ lapiz('pred_' ~ g.pred.id, g.med, g.v, 'semana ' ~ (T.sem[-2:]|int), 'Medida predictiva') }}{% endif %}</span>{% endif %}</header>
+        {% if T.puede(u, m.mci) %}{{ lapiz('pred', g.pred, 'Medida predictiva') }}{% endif %}</span>{% endif %}</header>
     <div class="tt-scroll"><table class="tt-t">
       <colgroup><col style="width:38px"><col><col style="width:175px"><col style="width:96px"><col style="width:150px"><col style="width:120px"><col style="width:130px"><col style="width:112px"><col style="width:70px"><col style="width:90px"></colgroup>
       <thead><tr><th></th><th>Compromiso</th><th>Responsable</th><th class="c" title="Fecha en que se registró">Registro</th><th class="c">Estatus</th><th class="c">Avance</th><th class="c">Fecha límite</th><th class="c">Días</th><th class="c">Sem.</th><th class="c">Evidencias</th></tr></thead>

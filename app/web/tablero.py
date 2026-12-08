@@ -12,11 +12,13 @@ from ..models import (
     DiagnosticoSemanal,
     Mci,
     Medicion,
+    Predictiva,
     PromptArea,
     RecomendacionIA,
     Usuario,
     utcnow,
 )
+from ..services import captura_historial as ch
 from ..services import catalogo, diagnostico, ia, indicadores, parametros, seguimiento, ventas_auto
 from ..services.util import auditar, hoy, semana_iso
 from . import graficas
@@ -111,7 +113,9 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
             meses = [(g.mes, r) for g in x["meses"] for r in g.preds if r["pred"].id == sp.pred_id]
             x["svgs"].append((sp, graficas.cabra(sp, grande=False), len(graf["slides"])))
             graf["slides"].append({"mci": x["mci"], "serie": sp, "svg": graficas.cabra(sp), "meses": meses})
-    return {"graf": graf, "tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
+    rec_pred = ch.recientes(db, "pred", [p.id for p in preds])
+    rec_mci = ch.recientes(db, "mci", [m.id for m in indicadores.mcis_de(db, area.id)])
+    return {"rec_pred": rec_pred, "rec_mci": rec_mci, "graf": graf, "tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,
             "abiertos": abiertos, "pendientes_sem": {c.semana for c in abiertos},
             "temas": sorted(temas.items(), key=lambda x: -x[1])[:5], "tipos": sorted(tipos.items(), key=lambda x: -x[1][0]),
             "n_ses": n_ses, "ideas": ideas[:5], "ideas_estado": {k: sum(1 for i in ideas if i.estado == k)
@@ -376,13 +380,9 @@ def _guardar_mci(db: Session, u: Usuario, form, mes: str) -> int:
         if not v:
             continue
         nota = str(form.get(f"nota_{m.id}") or "").strip()[:500] or None
-        med = db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_([x.id for x in m.versiones]),
-                                               Medicion.periodo == mes))
-        if med:
-            med.valor, med.nota, med.version_id, med.capturado_por = valor, nota, v.id, u.id
-        else:
-            db.add(Medicion(tipo="mci", version_id=v.id, periodo=mes, valor=valor, nota=nota, capturado_por=u.id))
-        n += 1
+        motivo = str(form.get(f"motivo_{m.id}") or form.get("motivo") or "").strip()
+        if ch.guardar(db, "mci", m, mes, valor, u.id, motivo or "Captura de indicadores", nota) != "igual":
+            n += 1
     return n
 
 
@@ -401,16 +401,84 @@ def _guardar_predictivas(db: Session, u: Usuario, form, sem: str) -> int:
                 valor = float(raw.rstrip("%"))
             except ValueError:
                 continue
-            v = catalogo.version_vigente(p.versiones, dia) or catalogo.version_vigente(p.versiones)
-            med = db.scalar(select(Medicion).where(Medicion.tipo == "predictiva",
-                                                   Medicion.version_id.in_([x.id for x in p.versiones]),
-                                                   Medicion.periodo == sem))
-            if med:
-                med.valor, med.version_id, med.capturado_por = valor, v.id, u.id
-            else:
-                db.add(Medicion(tipo="predictiva", version_id=v.id, periodo=sem, valor=valor, capturado_por=u.id))
-            n += 1
+            motivo = str(form.get("motivo") or "").strip()
+            if ch.guardar(db, "pred", p, sem, valor, u.id, motivo or "Captura de indicadores") != "igual":
+                n += 1
     return n
+
+
+# ---------------------------------------------------------------- captura por periodo con histórico
+
+def _indicador(db: Session, tipo: str, rid: int):
+    """(objeto, mci dueña, versión vigente) del indicador; 404 si no existe."""
+    if tipo == "mci":
+        obj = db.get(Mci, rid)
+        mci = obj
+    elif tipo == "pred":
+        obj = db.get(Predictiva, rid)
+        mci = obj.mci if obj else None
+    else:
+        obj = mci = None
+    if obj is None or mci is None:
+        raise HTTPException(404)
+    return obj, mci, catalogo.version_vigente(obj.versiones)
+
+
+@router.get("/indicadores/historial/{tipo}/{rid}")
+def historial_captura(request: Request, tipo: str, rid: int, db: Session = Depends(get_db),
+                      u: Usuario = Depends(usuario_actual)):
+    """Grid de los últimos 3 meses (semanas o meses) para capturar lo faltante, con la bitácora de cambios."""
+    obj, mci, v = _indicador(db, tipo, rid)
+    celdas, meses, log = ch.grid(db, tipo, obj)
+    auto = tipo == "mci" and ventas_auto.es_auto(mci)
+    usuarios = {x.id: x for x in db.scalars(select(Usuario).where(Usuario.id.in_({e.usuario_id for e in log})))} if log else {}
+    dec = indicadores.decimales(mci) if tipo == "mci" else 1
+    return render(request, "captura_historial.html", u, "tablero", tipo=tipo, obj=obj, mci=mci, v=v, celdas=celdas,
+                  meses=meses, log=log, usuarios=usuarios, auto=auto, puede=_puede_capturar(u, mci) and not auto,
+                  dec=dec, dias_reciente=ch.DIAS_RECIENTE, nombre_mes=indicadores.nombre_mes)
+
+
+@router.post("/indicadores/historial/{tipo}/{rid}")
+async def guardar_historial_captura(request: Request, tipo: str, rid: int, db: Session = Depends(get_db),
+                                    u: Usuario = Depends(usuario_actual)):
+    obj, mci, _v = _indicador(db, tipo, rid)
+    url = f"/indicadores/historial/{tipo}/{rid}"
+    if not _puede_capturar(u, mci) or (tipo == "mci" and ventas_auto.es_auto(mci)):
+        flash(request, "No puedes capturar este indicador.", "error")
+        return ir(url)
+    form = await request.form()
+    motivo = str(form.get("motivo") or "").strip()
+    periodos = ch.ventana_meses() if tipo == "mci" else ch.ventana_semanas()
+    actuales = ch.mediciones(db, tipo, obj.versiones, periodos)
+    nuevos: dict[str, float] = {}
+    malos = []
+    for p in periodos:
+        raw = str(form.get(f"v_{p}") or "").strip().replace(",", "").rstrip("%")
+        if not raw:
+            continue  # vacío no borra: los valores capturados no se eliminan
+        try:
+            nuevos[p] = float(raw)
+        except ValueError:
+            malos.append(p)
+    cambian = [p for p, val in nuevos.items() if p in actuales and abs(float(actuales[p].valor) - val) >= 1e-9]
+    if malos:
+        flash(request, "Hay valores que no son números; revisa las celdas marcadas.", "error")
+        return ir(url)
+    if cambian and len(motivo) < 5:
+        flash(request, f"Cambiaste {len(cambian)} valor(es) ya capturado(s): escribe el motivo del cambio (mínimo 5 letras).", "error")
+        return ir(url)
+    n_nuevo = n_cambio = 0
+    for p, val in nuevos.items():
+        r = ch.guardar(db, tipo, obj, p, val, u.id, motivo if p in cambian else "")
+        n_nuevo += r == "nuevo"
+        n_cambio += r == "cambio"
+    db.commit()
+    if n_nuevo or n_cambio:
+        partes = ([f"{n_nuevo} capturado(s)"] if n_nuevo else []) + ([f"{n_cambio} corregido(s) con su motivo en la bitácora"] if n_cambio else [])
+        flash(request, "Listo: " + " y ".join(partes) + ".")
+    else:
+        flash(request, "No hubo cambios.")
+    return ir(url)
 
 
 # ---------------------------------------------------------------- diagnóstico IA por área

@@ -1,0 +1,86 @@
+{% extends "base.html" %}{% from "_ui.html" import icon with context %}
+{% block title %}Captura · {{ obj.nombre }}{% endblock %}
+{% block content %}
+{% set es_mci = tipo == 'mci' %}{% set un = v.unidad if v else '' %}
+<div class="top">
+  <div class="col" style="gap:4px"><span class="muted small">{{ 'MCI' if es_mci else 'Medida predictiva de ' ~ mci.nombre }} · captura {{ 'mensual' if es_mci else 'semanal' }} con histórico</span>
+    <h1 style="margin:0">{{ obj.nombre }}</h1>
+    <span class="muted small">Meta actual: <b>{% if v and (v.meta if es_mci else v.meta_semanal) is not none %}{{ valor((v.meta if es_mci else v.meta_semanal)|float, un, dec) }}{{ ' por mes' if es_mci else ' por semana' }}{% else %}sin meta{% endif %}</b>
+      · {{ 'últimos 3 meses' if es_mci else 'semanas de los últimos 3 meses, hasta la actual' }}</span></div>
+</div>
+
+{% if auto %}<div class="flash">{{ icon('alert', 18) }}<span>Esta MCI se mide sola (desde CFDI); aquí solo se consulta.</span></div>{% endif %}
+
+<form method="post" class="card pad ch-card" id="ch-form" autocomplete="off">
+  <div class="ch-scroll"><table class="ch-grid">
+    <thead>
+      <tr><th class="ch-fija"></th>{% for mes, n in meses %}<th colspan="{{ n }}" class="ch-mes">{{ nombre_mes(mes) }}</th>{% endfor %}</tr>
+      {% if not es_mci %}<tr><th class="ch-fija">Semana</th>{% for c in celdas %}<th class="ch-per {{ 'hoy' if c.actual }}">{{ c.etiqueta }}</th>{% endfor %}</tr>{% endif %}
+    </thead>
+    <tbody>
+      <tr class="ch-meta"><th class="ch-fija">Meta de ese {{ 'mes' if es_mci else 'periodo' }}</th>{% for c in celdas %}<td>{{ valor(c.meta, '', dec) if c.meta is not none else '—' }}</td>{% endfor %}</tr>
+      <tr><th class="ch-fija">Valor{{ ' (' ~ un ~ ')' if un }}</th>
+        {% for c in celdas %}{% set falta = c.valor is none %}
+        <td class="ch-cel {{ 'falta' if falta }} {{ 'reciente' if c.modificado }} {{ 'hoy' if c.actual }}"
+            title="{% if c.modificado %}Modificado {{ hora_local(c.modificado.creado) }} por {{ usuarios[c.modificado.usuario_id].nombre if c.modificado.usuario_id in usuarios else '—' }}: {{ valor(c.modificado.antes.valor, '', dec) }} → {{ valor(c.modificado.despues.valor, '', dec) }}{% elif falta %}Sin capturar{% else %}Capturado{% endif %}{% if c.cambios %} · {{ c.cambios }} cambio{{ 's' if c.cambios != 1 }} en total{% endif %}">
+          {% if c.modificado %}<span class="ch-pin" aria-label="Modificado recientemente"></span>{% endif %}
+          {% if puede %}<input class="ch-in" name="v_{{ c.periodo }}" inputmode="decimal" value="{{ '%g'|format(c.valor) if c.valor is not none else '' }}"
+                 data-orig="{{ '%g'|format(c.valor) if c.valor is not none else '' }}" placeholder="—" aria-label="{{ c.etiqueta }}">
+          {% else %}<span>{{ valor(c.valor, '', dec) if c.valor is not none else '—' }}</span>{% endif %}
+        </td>{% endfor %}</tr>
+    </tbody>
+  </table></div>
+  <div class="row small muted ch-ley">
+    <span><i class="ch-sw falta"></i>Sin capturar</span><span><i class="ch-sw reciente"></i>Modificado en los últimos {{ dias_reciente }} días</span>
+    <span><i class="ch-sw hoy"></i>{{ 'Mes actual' if es_mci else 'Semana actual' }}</span><span><i class="ch-sw cambio"></i>Lo que estás cambiando</span>
+  </div>
+  {% if puede %}
+  <div class="ch-motivo" id="ch-motivo" hidden>
+    <div class="field"><label for="ch-mot">Motivo del cambio <span class="muted small">(cambias un valor que ya estaba capturado; queda en la bitácora)</span></label>
+      <input class="input" id="ch-mot" name="motivo" maxlength="300" placeholder="Ej. Se recontó con el reporte de cierre"></div>
+  </div>
+  <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <span class="small muted">Un valor capturado no se borra: dejar la celda vacía no lo cambia. Corregirlo pide motivo.</span>
+    <button class="btn dark" id="ch-guardar">{{ icon('ok', 15) }}Guardar capturas</button></div>
+  {% endif %}
+</form>
+
+<section class="card pad" style="margin-top:16px">
+  <div class="row between"><h2 style="margin:0">Bitácora de cambios</h2><span class="small muted">{{ log|length }} movimiento{{ 's' if log|length != 1 }}</span></div>
+  {% if log %}
+  <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Cuándo</th><th>{{ 'Mes' if es_mci else 'Semana' }}</th><th>Quién</th><th>Movimiento</th><th>Motivo</th></tr></thead><tbody>
+  {% for e in log %}{% set p = e.antes.periodo %}{% set a = e.antes.valor %}{% set d = e.despues.valor %}
+    <tr class="{{ 'ch-mod' if a is not none }}"><td class="small">{{ hora_local(e.creado) }}</td>
+      <td class="small">{% if es_mci %}{{ nombre_mes(p) }}{% else %}S{{ num_semana(p) }}{% endif %}</td>
+      <td class="small">{{ usuarios[e.usuario_id].nombre if e.usuario_id in usuarios else '—' }}</td>
+      <td>{% if a is none %}<span class="tag n">Captura</span> {{ valor(d, un, dec) }}{% else %}<span class="tag o">Cambio</span> <s class="muted">{{ valor(a, '', dec) }}</s> → <b>{{ valor(d, un, dec) }}</b>{% endif %}</td>
+      <td class="small">{{ e.motivo or '—' }}</td></tr>
+  {% endfor %}</tbody></table></div>
+  {% else %}<p class="small muted" style="margin:8px 0 0">Aún no hay movimientos registrados. Desde ahora, cada captura y cada corrección queda aquí.</p>{% endif %}
+</section>
+{% endblock %}
+{% block modals %}
+<script>(function () {
+  var f = document.getElementById("ch-form"); if (!f) return;
+  var box = document.getElementById("ch-motivo"), mot = document.getElementById("ch-mot");
+  function revisar() {
+    var cambia = false;
+    f.querySelectorAll(".ch-in").forEach(function (i) {
+      var o = i.dataset.orig, v = i.value.trim(), td = i.closest("td");
+      var dif = v !== "" && v !== o; td.classList.toggle("cambio", dif);
+      if (dif && o !== "") cambia = true;
+    });
+    if (box) { box.hidden = !cambia; mot.required = cambia; mot.minLength = cambia ? 5 : 0; }
+  }
+  f.addEventListener("input", revisar); revisar();
+  // moverse con Enter / flechas como en una hoja
+  f.addEventListener("keydown", function (e) {
+    if (!e.target.classList.contains("ch-in")) return;
+    var ins = Array.prototype.slice.call(f.querySelectorAll(".ch-in")), i = ins.indexOf(e.target);
+    if (e.key === "Enter" && !e.ctrlKey) { e.preventDefault(); (ins[i + 1] || document.getElementById("ch-guardar")).focus(); }
+    else if (e.key === "ArrowRight" && e.target.selectionStart === e.target.value.length && ins[i + 1]) { e.preventDefault(); ins[i + 1].focus(); }
+    else if (e.key === "ArrowLeft" && e.target.selectionStart === 0 && ins[i - 1]) { e.preventDefault(); ins[i - 1].focus(); }
+  });
+  var cel = f.querySelector(".ch-cel.hoy"); if (cel) cel.scrollIntoView({ block: "nearest", inline: "center" });
+})();</script>
+{% endblock %}

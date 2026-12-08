@@ -1062,3 +1062,30 @@ section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el
 /* gráfica principal de la MCI: mismo tamaño compacto que en el modal, centrada */
 .cb-mci > .cb-graf svg{height:30vh;min-height:220px;width:auto;max-width:100%;margin:0 auto}
 @media (max-width:700px){.cb-mci > .cb-graf svg{height:auto;min-height:0;width:100%}}
+/* lápiz del tablero → captura con histórico; punto naranja = se corrigió un valor recientemente */
+.tt-lapiz-a{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;border:1px solid var(--line2);background:#fff;color:var(--ink2);vertical-align:middle}
+.tt-lapiz-a:hover{border-color:#0F766E;color:#0F766E}
+.tt-lapiz-a.rec{border-color:#F59E0B}
+.tt-rec{position:absolute;top:-4px;right:-4px;width:10px;height:10px;border-radius:50%;background:#F59E0B;border:2px solid #fff}
+/* grid de captura por periodo */
+.ch-card{display:flex;flex-direction:column;gap:14px}
+.ch-scroll{overflow-x:auto;border:1px solid var(--line,#E3E8EC);border-radius:12px}
+.ch-grid{border-collapse:separate;border-spacing:0;min-width:100%;font-size:14px}
+.ch-grid th,.ch-grid td{padding:8px 10px;border-bottom:1px solid #EEF1F4;border-right:1px solid #EEF1F4;text-align:center;white-space:nowrap}
+.ch-grid .ch-fija{position:sticky;left:0;z-index:2;background:#F7F9FA;text-align:left;font-weight:600;min-width:150px}
+.ch-grid .ch-mes{background:#053B3F;color:#fff;font-weight:700;letter-spacing:.02em}
+.ch-grid .ch-per{background:#F7F9FA;font-weight:600;color:var(--ink2);font-size:13px}
+.ch-grid .ch-per.hoy{background:#E6F6F8;color:#053B3F}
+.ch-meta td{color:var(--ink2);font-size:13px}
+.ch-cel{position:relative;min-width:92px;padding:6px!important}
+.ch-cel.hoy{background:#F2FBFC}
+.ch-cel.falta{background:#FFF7E6}
+.ch-cel.reciente{box-shadow:inset 0 0 0 2px #F59E0B}
+.ch-cel.cambio{background:#E8F5EE;box-shadow:inset 0 0 0 2px #16A34A}
+.ch-in{width:84px;border:1px solid var(--line2,#D5DCE1);border-radius:8px;padding:7px 8px;text-align:center;font:inherit;background:#fff}
+.ch-in:focus{outline:2px solid #19B5C6;border-color:#19B5C6}
+.ch-pin{position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:#F59E0B}
+.ch-ley{gap:16px;flex-wrap:wrap}.ch-ley span{display:inline-flex;align-items:center;gap:6px}
+.ch-sw{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid #E3E8EC}
+.ch-sw.falta{background:#FFF7E6}.ch-sw.reciente{box-shadow:inset 0 0 0 2px #F59E0B;background:#fff}.ch-sw.hoy{background:#E6F6F8}.ch-sw.cambio{background:#E8F5EE;box-shadow:inset 0 0 0 2px #16A34A}
+.ch-mod td{background:#FFFBF2}

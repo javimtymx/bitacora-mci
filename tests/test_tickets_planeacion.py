@@ -647,10 +647,12 @@ def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
     p = next(x for x in m.predictivas if x.activo)
     a = db.get(Area, m.area_id)
     html = manuel.get(f"/?area={a.clave}").text
-    assert f'name="valor_{m.id}"' in html and f'name="pred_{p.id}"' in html and "sin capturar" in html
+    # el lápiz abre la captura por periodo con histórico (encima del tablero)
+    assert f'href="/indicadores/historial/mci/{m.id}"' in html and f'href="/indicadores/historial/pred/{p.id}"' in html
+    assert "sin capturar" in html
     assert f"/admin/mci/{m.id}/retirar" not in html  # el botón de borrar es solo del administrador
-    sem = html.split('name="semana" value="')[1].split('"')[0]
-    mes = html.split('name="mes" value="')[1].split('"')[0]
+    from app.services.util import hoy, semana_iso
+    sem, mes = semana_iso(hoy()), indicadores.mes_actual()
     volver = f"/?area={a.clave}"
     r = manuel.post("/indicadores/captura", data={"mes": mes, "semana": sem, "volver": volver, f"valor_{m.id}": "7",
                                                   f"nota_{m.id}": "Cierre de mes"}, follow_redirects=False)
@@ -661,8 +663,9 @@ def test_lapiz_captura_desde_tablero_y_admin_borra_mci(admin, manuel, db):
     assert db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_(vm), Medicion.periodo == mes)).valor == 7
     vp = [v.id for v in p.versiones]
     assert db.scalar(select(Medicion).where(Medicion.tipo == "predictiva", Medicion.version_id.in_(vp), Medicion.periodo == sem)).valor == 3
+    assert 'value="7"' in manuel.get(f"/indicadores/historial/mci/{m.id}").text
+    assert 'value="3"' in manuel.get(f"/indicadores/historial/pred/{p.id}").text
     html = manuel.get(volver).text
-    assert 'value="7"' in html and 'value="3"' in html
     assert "Meta semanal" in html and 'class="tt-meta"' in html  # metas y situación actual en la MCI y en cada palanca
     pv = p.versiones[-1]
     if pv.meta_semanal is not None:
