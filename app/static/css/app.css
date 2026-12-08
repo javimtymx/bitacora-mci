@@ -1153,3 +1153,9 @@ a.rm-card:hover{box-shadow:0 2px 10px rgba(5,59,63,.12);border-color:#19B5C6}
 .rp-kpis>div{background:#F2FBFC;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:4px}.rp-kpis b{font-size:34px;color:#053B3F}
 .rp-top{margin:6px 0 0;padding-left:22px;font-size:15px}.rp-top li{margin:5px 0}
 @media print{.rail,.no-print-top,.flash,.top{display:none!important}.main{padding:0!important}.rp-pag{border:0;border-radius:0;padding:12mm 4mm}}
+.rm-ahora{margin-top:10px;font-size:15px}
+.rm-pulso{display:flex;gap:18px;flex-wrap:wrap;margin-top:6px;color:var(--ink2)}
+.rm-vivo{display:inline-block;width:10px;height:10px;border-radius:50%;background:#16A34A;margin-right:8px;vertical-align:middle;animation:rm-latido 1.4s ease-in-out infinite}
+.rm-vivo.alerta{background:#F59E0B}
+@keyframes rm-latido{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
+.rm-aviso{margin-top:6px;padding:8px 10px;border-radius:8px;background:#FFF7E6;color:#92400E}

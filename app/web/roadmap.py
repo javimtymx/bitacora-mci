@@ -68,10 +68,12 @@ def ver(request: Request, fondo: BackgroundTasks, tab: str = "roadmap", vista: s
 
 
 @router.get("/roadmap/estado")
-def estado(db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
+def estado(fondo: BackgroundTasks, db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
     lz = rv.ultimo_lienzo(db)
     if not lz:
         return JSONResponse({"estado": "sin"})
+    if rv.vencido(lz):  # se cayó el proceso: se reanuda desde donde se quedó
+        _arrancar(fondo, lz)
     return JSONResponse({"estado": lz.estado, "error": lz.error, **rv.avance(lz)})
 
 

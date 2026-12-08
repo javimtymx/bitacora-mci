@@ -83,6 +83,29 @@ ALEGRIA = {"requerida": 4, "esperada": 3, "deseada": 2.5, "inesperada": 2}
 CLIENTE_EV = ("hallazgo", "objecion", "pendiente")
 
 
+# ---------------------------------------------------------------- avance en vivo
+
+_hilo = threading.local()  # el lienzo que se está calculando en este hilo (lo fija correr)
+
+
+def reportar(texto: str, llamada: bool = False) -> None:
+    """Deja dicho qué está haciendo GuardIA en este momento (lote, elementos) y da señal de vida. Se escribe en otra
+    conexión para que se vea aunque la etapa siga en curso; si falla, el cálculo sigue igual."""
+    lid = getattr(_hilo, "lid", None)
+    if not lid:
+        return
+    try:
+        from ..db import SessionLocal
+        with SessionLocal() as s:
+            valores = {"detalle": texto[:300], "latido": utcnow()}
+            if llamada:
+                valores["llamadas"] = LienzoMaestro.llamadas + 1
+            s.execute(update(LienzoMaestro).where(LienzoMaestro.id == lid).values(**valores))
+            s.commit()
+    except Exception:  # noqa: BLE001
+        log.debug("No se pudo reportar el avance del lienzo %s", lid, exc_info=True)
+
+
 # ---------------------------------------------------------------- utilidades
 
 def _carril(*textos: str) -> str:
@@ -219,6 +242,8 @@ def etapa_sin_propuesta(db: Session, lz: LienzoMaestro) -> None:
         lote = [x for x in lote if x]
         if not lote:
             break
+        hechos = len(prog.get("sin_pv", [])) - len(pend)
+        reportar(f"Perfil ligero de clusters sin propuesta: {hechos + 1}–{hechos + len(lote)} de {len(prog.get('sin_pv', []))}", llamada=True)
         txt = "\n".join(f"{n}. {x.titulo} — {x.descripcion[:400]}" + (f" · cita: «{x.cita[:200]}»" if x.cita else "")
                         for n, x in enumerate(lote, 1))
         prompt = f"""Estos son clusters (iniciativas) del Círculo de Innovación de OneCore, software de comercio exterior y
@@ -260,7 +285,8 @@ JSON: {{"clusters":[{{"n":1,"trabajos":[{{"texto":"...","importancia":4}}],"frus
 
 # ---------------------------------------------------------------- 3. consolidar por bloque (GuardIA, por lotes)
 
-def _pedir_grupos(textos: list[str], que: str) -> list[tuple[str, list[int]]]:
+def _pedir_grupos(textos: list[str], que: str, aviso: str = "") -> list[tuple[str, list[int]]]:
+    reportar(aviso or f"Consolidando {que}: {len(textos)} elementos", llamada=True)
     lista = "\n".join(f"{n}. {t[:260]}" for n, t in enumerate(textos, 1))
     prompt = f"""Agrupa estos elementos de tipo «{que}» de los clientes de OneCore (software de comercio exterior y
 aduanas en México). Junta en un mismo grupo los que expresan LO MISMO aunque estén dichos con otras palabras; si
@@ -293,19 +319,22 @@ JSON: {{"grupos":[{{"texto":"...","miembros":[1,4]}}]}}"""
     return out
 
 
-def consolidar(textos: list[str], que: str) -> list[tuple[str, list[int]]]:
+def consolidar(textos: list[str], que: str, nivel: int = 0) -> list[tuple[str, list[int]]]:
     """Grupos (texto maestro, índices) de cualquier tamaño: por lotes y luego une los grupos de los lotes."""
     if not textos:
         return []
     if len(textos) == 1:
         return [(textos[0][:200], [0])]
+    paso = "Consolidando" if nivel == 0 else f"Uniendo grupos (vuelta {nivel + 1}) de"
     if len(textos) <= LOTE:
-        return _pedir_grupos(textos, que)
+        return _pedir_grupos(textos, que, f"{paso} {que}: {len(textos)} elementos en un solo lote")
     parciales: list[tuple[str, list[int]]] = []
-    for ini in range(0, len(textos), LOTE):
-        for t, ms in _pedir_grupos(textos[ini:ini + LOTE], que):
+    n = math.ceil(len(textos) / LOTE)
+    for k, ini in enumerate(range(0, len(textos), LOTE), 1):
+        aviso = f"{paso} {que}: lote {k} de {n} (elementos {ini + 1}–{min(ini + LOTE, len(textos))} de {len(textos)})"
+        for t, ms in _pedir_grupos(textos[ini:ini + LOTE], que, aviso):
             parciales.append((t, [ini + m for m in ms]))
-    unidos = consolidar([t for t, _ in parciales], que)
+    unidos = consolidar([t for t, _ in parciales], que, nivel + 1)
     return [(t, sorted({i for p in ps for i in parciales[p][1]})) for t, ps in unidos]
 
 
@@ -518,6 +547,7 @@ combina épicas que atienden lo que piden los clientes. Para cada sprint escribe
 {txt}
 
 JSON: {{"sprints":[{{"n":1,"titulo":"...","resultado":"...","indicador":"...","carril":"..."}}]}}"""
+    reportar(f"Poniendo nombre de resultado a {len(sprints)} sprint(s) de valor", llamada=True)
     try:
         res, _m = ia.cliente().pedir_json(prompt, max_tokens=2500)
     except Exception as e:  # noqa: BLE001 — sin nombres de GuardIA el roadmap sigue sirviendo
@@ -655,6 +685,7 @@ def correr(lid: int, dormir=time.sleep) -> str:
         if not _reclamar(db, lid):
             return "ocupado"
         lz = db.get(LienzoMaestro, lid)
+        _hilo.lid = lid
         with _Latido(lid):
             for clave in ETAPAS:
                 prog = _prog(lz)
@@ -666,6 +697,7 @@ def correr(lid: int, dormir=time.sleep) -> str:
                     prog["etapas"] = et
                     _guardar(lz, progreso=prog, etapa=clave, latido=utcnow())
                     db.commit()
+                    reportar(_inicio_etapa(clave, prog))
                     try:
                         ETAPA_FN[clave](db, lz)
                         prog = _prog(lz)
@@ -688,18 +720,33 @@ def correr(lid: int, dormir=time.sleep) -> str:
                             prog["etapas"] = et
                             _guardar(lz, progreso=prog, estado="error", error=f"{NOMBRE_ETAPA[clave]}: {msg}"[:500], latido=None)
                             db.commit()
+                            _hilo.lid = None
                             return "error"
                         et[clave] = {"estado": "reintentando", "intentos": n, "error": msg}
                         prog["etapas"] = et
                         _guardar(lz, progreso=prog, latido=utcnow())
                         db.commit()
-                        dormir(ESPERAS[min(n - 1, len(ESPERAS) - 1)])
+                        espera = ESPERAS[min(n - 1, len(ESPERAS) - 1)]
+                        reportar(f"{NOMBRE_ETAPA[clave]}: falló el intento {n} de {INTENTOS} ({msg[:120]}). Reintenta en {espera} s")
+                        dormir(espera)
             prog = _prog(lz)
             for k in ("raw", "raw_epicas"):  # lo crudo ya quedó consolidado: no se guarda dos veces
                 prog.pop(k, None)
-            _guardar(lz, progreso=prog, estado="listo", etapa="", error="", latido=utcnow(), actualizado=utcnow())
+            _guardar(lz, progreso=prog, estado="listo", etapa="", error="", detalle="", latido=utcnow(), actualizado=utcnow())
             db.commit()
+            _hilo.lid = None
             return "listo"
+
+
+def _inicio_etapa(clave: str, prog: dict) -> str:
+    raw = prog.get("raw") or {}
+    if clave in raw:
+        return f"{NOMBRE_ETAPA[clave]}: {len(raw[clave])} elementos por revisar"
+    if clave == "epicas":
+        return f"{NOMBRE_ETAPA[clave]}: {len(prog.get('raw_epicas') or [])} épicas por revisar"
+    if clave == "sin_propuesta":
+        return f"{NOMBRE_ETAPA[clave]}: {len(prog.get('sin_pv') or [])} cluster(s)"
+    return NOMBRE_ETAPA[clave]
 
 
 def reintentar(db: Session, lz: LienzoMaestro) -> None:
@@ -709,10 +756,24 @@ def reintentar(db: Session, lz: LienzoMaestro) -> None:
     _guardar(lz, progreso=prog, estado="pendiente", error="", latido=None)
 
 
+def _hace(seg: float | None) -> str:
+    if seg is None:
+        return "—"
+    seg = int(max(seg, 0))
+    return f"{seg} s" if seg < 60 else (f"{seg // 60} min {seg % 60:02d} s" if seg < 3600 else f"{seg // 3600} h {seg % 3600 // 60} min")
+
+
 def avance(lz: LienzoMaestro) -> dict:
     et = (lz.progreso or {}).get("etapas") or {}
     hechas = sum(1 for k in ETAPAS if (et.get(k) or {}).get("estado") == "listo")
+    ahora = utcnow()
+    senal = (ahora - lz.latido).total_seconds() if lz.latido else None
+    actual = et.get(lz.etapa) or {}
     return {"hechas": hechas, "total": len(ETAPAS), "etapa": NOMBRE_ETAPA.get(lz.etapa, ""), "pct": round(hechas / len(ETAPAS) * 100),
+            "detalle": lz.detalle or "", "llamadas": lz.llamadas or 0, "senal_seg": senal, "senal": _hace(senal),
+            "lleva": _hace((ahora - lz.creado).total_seconds()) if lz.creado else "—",
+            "sin_senal": senal is not None and senal > 120, "reintento": actual.get("estado") == "reintentando",
+            "error_etapa": actual.get("error", ""), "intentos": actual.get("intentos", 0),
             "etapas": [{"clave": k, "nombre": NOMBRE_ETAPA[k], **(et.get(k) or {"estado": "pendiente"})} for k in ETAPAS]}
 
 

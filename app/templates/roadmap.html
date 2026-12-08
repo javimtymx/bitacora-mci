@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% from "_ui.html" import icon with context %}
 {% block title %}Roadmap de valor{% endblock %}
-{% block head %}{% if lz and lz.estado in ('pendiente', 'corriendo') %}<meta http-equiv="refresh" content="8">{% endif %}{% endblock %}
+{% block head %}{% endblock %}
 {% set ENC = {'cubierto': ('g', 'Cubierto'), 'parcial': ('o', 'A medias'), 'hueco': ('r', 'Hueco')} %}
 {% set EST_TAG = {'propuesta': 'n', 'aprobada': 'b', 'proyecto': 'g', 'descartada': 'n'} %}
 {% block content %}
@@ -15,10 +15,18 @@
 </div>
 
 {% if lz and lz.estado in ('pendiente', 'corriendo') %}
-<section class="card pad rm-proceso">
-  <div class="row between"><b>GuardIA está calculando el lienzo maestro v{{ lz.version }} · {{ avance.etapa or 'en cola' }}</b><span class="small muted">{{ avance.hechas }} de {{ avance.total }} etapas · se actualiza sola</span></div>
-  <div class="meter" style="margin-top:8px"><span style="width:{{ avance.pct }}%"></span></div>
-  <div class="rm-etapas">{% for e in avance.etapas %}<span class="tag {{ 'g' if e.estado == 'listo' else ('o' if e.estado in ('corriendo', 'reintentando') else 'n') }}">{{ e.nombre }}{{ ' · reintentando' if e.estado == 'reintentando' }}</span>{% endfor %}</div>
+<section class="card pad rm-proceso" id="rm-proceso" aria-live="polite">
+  <div class="row between" style="gap:10px;flex-wrap:wrap"><b><span class="rm-vivo {{ 'alerta' if avance.sin_senal }}" aria-hidden="true"></span>GuardIA está calculando el lienzo maestro v{{ lz.version }} · <span data-rm="etapa">{{ avance.etapa or 'en cola' }}</span></b>
+    <span class="small muted"><span data-rm="hechas">{{ avance.hechas }}</span> de {{ avance.total }} etapas</span></div>
+  <div class="meter" style="margin-top:8px"><span data-rm="barra" style="width:{{ avance.pct }}%"></span></div>
+  <div class="rm-ahora"><span class="small muted">Ahora mismo:</span> <b data-rm="detalle">{{ avance.detalle or 'Preparando…' }}</b></div>
+  <div class="rm-pulso small">
+    <span>Última señal de vida: <b data-rm="senal">hace {{ avance.senal }}</b></span>
+    <span>Lleva: <b data-rm="lleva">{{ avance.lleva }}</b></span>
+    <span>Llamadas a GuardIA: <b data-rm="llamadas">{{ avance.llamadas }}</b></span>
+  </div>
+  <div class="small rm-aviso" data-rm="aviso" {{ '' if avance.sin_senal or avance.reintento else 'hidden' }}>{% if avance.reintento %}Reintentando: {{ avance.error_etapa }}{% elif avance.sin_senal %}Sin señal hace {{ avance.senal }}. Si pasa de 4 minutos, el cálculo se reanuda solo desde donde se quedó al abrir esta página.{% endif %}</div>
+  <div class="rm-etapas" data-rm="etapas">{% for e in avance.etapas %}<span class="tag {{ 'g' if e.estado == 'listo' else ('o' if e.estado in ('corriendo', 'reintentando') else 'n') }}">{{ e.nombre }}{{ ' · reintentando' if e.estado == 'reintentando' }}</span>{% endfor %}</div>
 </section>
 {% elif lz and lz.estado == 'error' %}
 <div class="flash error">{{ icon('alert', 18) }}<span style="flex:1">El cálculo v{{ lz.version }} se detuvo: {{ lz.error }}. Lo ya hecho se conserva.</span>
@@ -162,6 +170,31 @@
 {% endif %}
 {% endblock %}
 {% block modals %}
+{% if lz and lz.estado in ('pendiente', 'corriendo') %}
+<script>(function () {
+  // Avance en vivo: pregunta cada 4 s qué está haciendo GuardIA; al terminar (o fallar) recarga la página.
+  var caja = document.getElementById("rm-proceso"); if (!caja) return;
+  function q(k) { return caja.querySelector('[data-rm="' + k + '"]'); }
+  function tick() {
+    fetch("/roadmap/estado", { headers: { "Accept": "application/json" }, cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.estado === "listo" || d.estado === "error") { location.reload(); return; }
+      q("etapa").textContent = d.etapa || "en cola"; q("hechas").textContent = d.hechas;
+      q("barra").style.width = d.pct + "%"; q("detalle").textContent = d.detalle || "Preparando…";
+      q("senal").textContent = "hace " + d.senal; q("lleva").textContent = d.lleva; q("llamadas").textContent = d.llamadas;
+      caja.querySelector(".rm-vivo").classList.toggle("alerta", !!d.sin_senal);
+      var av = q("aviso");
+      if (d.reintento) { av.hidden = false; av.textContent = "Reintentando: " + (d.error_etapa || ""); }
+      else if (d.sin_senal) { av.hidden = false; av.textContent = "Sin señal hace " + d.senal + ". Si pasa de 4 minutos, el cálculo se reanuda solo desde donde se quedó al abrir esta página."; }
+      else av.hidden = true;
+      q("etapas").innerHTML = d.etapas.map(function (e) {
+        var c = e.estado === "listo" ? "g" : (e.estado === "corriendo" || e.estado === "reintentando" ? "o" : "n");
+        return '<span class="tag ' + c + '">' + e.nombre + (e.estado === "reintentando" ? " · reintentando" : "") + "</span>";
+      }).join("");
+    }).catch(function () {}).finally(function () { setTimeout(tick, 4000); });
+  }
+  setTimeout(tick, 4000);
+})();</script>
+{% endif %}
 {% if puede %}
 <div class="overlay" id="rm-recalc"><form class="modal" method="post" action="/roadmap/recalcular" style="max-width:600px">
   <div class="mh"><h2>Recalcular el roadmap</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>

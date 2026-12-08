@@ -1572,6 +1572,8 @@ class LienzoMaestro(Base):
     bloques: Mapped[dict] = mapped_column(JSON, default=dict)    # {bloque: [elementos maestros]}
     epicas: Mapped[list] = mapped_column(JSON, default=list)     # backlog de épicas consolidado
     error: Mapped[str] = mapped_column(String(500), default="")
+    detalle: Mapped[str] = mapped_column(String(300), default="")  # qué está haciendo ahora (lote, elementos)
+    llamadas: Mapped[int] = mapped_column(Integer, default=0)      # llamadas a GuardIA hechas en este cálculo
     latido: Mapped[datetime | None] = mapped_column(DateTime)
     creado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
