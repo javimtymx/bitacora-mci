@@ -12,13 +12,14 @@ def _celda(s, v, m):
 
 def test_predictiva_acumulada_y_nivel():
     sems = ["2026-W46", "2026-W47", "2026-W48", "2026-W49", "2026-W50"]
-    ver = NS(unidad="cotizaciones", sentido="mayor", vigente_desde=date(2020, 1, 1), vigente_hasta=None, version=1)
+    ver = NS(unidad="cotizaciones", sentido="mayor", meta_semanal=16, vigente_desde=date(2020, 1, 1), vigente_hasta=None, version=1)
     p = NS(id=1, nombre="Cotizaciones", versiones=[ver])
-    fila = [_celda(sems[0], 10, 16), _celda(sems[1], None, 16), _celda(sems[2], 20, 16), _celda(sems[3], 12, 16),
+    fila = [_celda(sems[0], 10, 30), _celda(sems[1], None, 30),  # 30 = meta de una versión anterior: no se suma
+             _celda(sems[2], 20, 16), _celda(sems[3], 12, 16),
             _celda(sems[4], None, 16)]
     s = gm.serie_predictiva(p, fila, sems)
     assert s.modo == "acumulado"
-    assert s.meta == [16, 32, 48, 64, 80]
+    assert s.meta == [16, 32, 48, 64, 80]  # siempre la meta actual (16), sin el histórico
     assert s.real == [10, 10, 30, 42, None]  # la semana sin captura suma 0; la actual sin captura no se pinta
     assert s.capturado == [True, False, True, True, False]
     assert s.ultimo == (42, 64) and s.ganando is False

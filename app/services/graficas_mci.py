@@ -1,6 +1,7 @@
 """Gráfica «meta contra persona» del tablero: por MCI y por cada medida predictiva (palanca), la meta (marca OneCore) contra
 el cumplimiento real (persona) semana a semana en los últimos 2 meses.
 
+- Siempre se usa la meta actual (versión vigente hoy) en todo el periodo, sin mezclar metas de versiones anteriores.
 - Acumulado: la meta y el real se van sumando. La meta mensual de la MCI se reparte entre las semanas de su mes
   (semanas cuyo viernes cae en el mes) y su real aparece en la última semana de cada mes dentro del periodo (en el
   mes en curso, en la semana actual con lo capturado a la fecha).
@@ -79,7 +80,9 @@ def serie_predictiva(p, fila, sems: list[str]) -> SerieCabra:
     unidad = vig.unidad if vig else ""
     sentido = vig.sentido if vig else "mayor"
     nivel = _es_nivel(unidad)
-    metas = [c.meta for c in fila]
+    # meta actual (versión vigente hoy) en todas las semanas: no se mezclan metas de versiones distintas
+    m_act = float(vig.meta_semanal) if vig and vig.meta_semanal is not None else None
+    metas = [m_act for _ in fila]
     vals = [c.valor for c in fila]
     cap = [v is not None for v in vals]
     if nivel:
@@ -114,20 +117,19 @@ def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
     if nivel:
         for s in sems:
             dia = indicadores.viernes_de(s)
-            v = catalogo.version_vigente(m.versiones, dia) or vig
             ms = indicadores.mes_de(s)
-            # antes de que la meta entrara en vigor no hay meta que comparar (no se dibuja como 0)
-            meta.append(indicadores.objetivo(v, dia) if v and v.vigente_desde <= dia else None)
+            # meta actual en todo el periodo; la de avance con línea base solo existe desde que entró en vigor
+            con_fecha = vig is not None and vig.tipo_meta == "acumulado"
+            meta.append(indicadores.objetivo(vig, dia) if vig and (not con_fecha or vig.vigente_desde <= dia) else None)
             real.append(meds.get(ms))
             cap.append(ms in meds)
-        nota = "Nivel: se compara la meta contra el valor de cada mes (no se suma)."
+        nota = "Nivel: se compara la meta actual contra el valor de cada mes (no se suma)."
     else:
         am, ar = 0.0, 0.0
         hay_meta = False
         for i, s in enumerate(sems):
             ms = indicadores.mes_de(s)
-            v = catalogo.version_vigente(m.versiones, indicadores.ultimo_dia(ms)) or vig
-            mm = float(v.meta) if v and v.meta is not None else None
+            mm = float(vig.meta) if vig and vig.meta is not None else None  # meta actual, sin el histórico
             hay_meta = hay_meta or mm is not None
             am += (mm or 0.0) / n_viernes(ms)
             meta.append(am)
@@ -145,7 +147,7 @@ def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
                 cap.append(False)
         if not hay_meta:
             meta = [None] * len(sems)
-        nota = "Acumulado: la meta mensual se reparte entre las semanas del mes; el real se suma al cierre de cada mes."
+        nota = "Acumulado con la meta actual: la meta mensual se reparte entre las semanas del mes; el real se suma al cierre de cada mes."
     return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec, sems=sems,
                       meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota)
 
@@ -176,7 +178,8 @@ def ejecutados_por_mes(db: Session, m: Mci, preds, sems: list[str], matriz) -> l
             v, fila = filas.get(p.id, (None, []))
             celdas = [c for c in fila if indicadores.mes_de(c.semana) == ms]
             logrado = sum(c.valor for c in celdas if c.valor is not None) if any(c.valor is not None for c in celdas) else None
-            meta = sum(c.meta for c in celdas if c.meta is not None) if any(c.meta is not None for c in celdas) else None
+            va = catalogo.version_vigente(p.versiones) if p.versiones else None  # meta actual × semanas del mes
+            meta = float(va.meta_semanal) * len(celdas) if va and va.meta_semanal is not None and celdas else None
             sum_ok = not _es_nivel(v.unidad if v else "")
             cu = sum(1 for c in cs if c.estado == "cumplido")
             g.cumplidos += cu
