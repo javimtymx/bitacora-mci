@@ -1100,3 +1100,4 @@ section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el
 /* catálogo: lápiz para renombrar MCI y medidas */
 .cat-ren{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:8px;border-radius:7px;border:1px solid transparent;background:none;color:var(--ink2);cursor:pointer;vertical-align:middle}
 .cat-ren:hover,.cat-ren:focus-visible{border-color:var(--line2);background:#fff;color:#0F766E}
+.vt-mas{width:100%;margin-top:8px;justify-content:center}

@@ -522,3 +522,20 @@ def test_reabrir_votacion_cerrada_por_error_solo_admin(admin, manuel, db):
     admin.post(f"/circulo/{c.id}/reabrir-votacion")
     db.expire_all()
     assert db.get(CirculoInnovacion, c.id).estado == "votacion" and db.scalar(select(Voto)).puntos == 2  # votos conservados
+
+
+def test_votacion_muestra_top_10_y_ver_mas(admin, manuel, db):
+    from app.models import Iniciativa
+    admin.post("/circulo", data={"mes": "2026-12"})
+    c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()))
+    inis = [Iniciativa(circulo_id=c.id, orden=i + 1, titulo=f"Iniciativa {i + 1}", descripcion="d", fuentes={"ideas": [1]})
+            for i in range(12)]
+    db.add_all(inis)
+    c.estado, c.puntos_por_persona = "votacion", 30
+    db.commit()
+    for ini in inis:
+        manuel.post(f"/circulo/{c.id}/votar", data={"iniciativa_id": ini.id, "puntos": 1})
+    admin.post(f"/circulo/{c.id}/cerrar-votacion")
+    html = admin.get(f"/circulo/{c.id}").text
+    assert html.count('class="vt-fila"') == 12 and html.count("data-vt-extra hidden") == 2
+    assert "Ver más (2)" in html
