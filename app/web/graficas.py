@@ -205,6 +205,19 @@ def logo_onecore(tam: int = 16) -> Markup:
                   f'style="vertical-align:-3px">{marca_onecore()}</svg>')
 
 
+def _escala(lo: float, hi: float, enteros: bool = False, marcas: int = 5) -> tuple[float, float, float]:
+    """Rango y paso «redondos» para el eje: el paso es 1, 2 o 5 × 10ⁿ (mínimo 1 si son enteros)."""
+    import math
+    if hi <= lo:
+        hi = lo + 1
+    bruto = (hi - lo) / marcas
+    base = 10 ** math.floor(math.log10(bruto))
+    paso = next(m * base for m in (1, 2, 5, 10) if m * base >= bruto)
+    if enteros:
+        paso = max(1.0, round(paso))
+    return math.floor(lo / paso) * paso, math.ceil(hi / paso) * paso, paso
+
+
 def _num(v: float, dec: int) -> str:
     txt = f"{v:,.{dec}f}"
     return txt.rstrip("0").rstrip(".") if "." in txt else txt
@@ -233,19 +246,26 @@ def cabra(serie, grande: bool = True) -> Markup:
         lo, hi = (min(vals), max(vals)) if vals else (0, 1)
         pad = (hi - lo) * 0.25 or (abs(hi) * 0.1 or 1)
         lo, hi = lo - pad, hi + pad
+    # eje con marcas redondas (1, 2 o 5 × 10ⁿ); en acumulado siempre enteras
+    lo, hi, paso = _escala(lo, hi, enteros=serie.modo == "acumulado")
+    pct = (serie.unidad or "").strip().startswith("%")
     Y = lambda v: y1 - (v - lo) / (hi - lo) * (y1 - y0)
     fs = 12 if grande else 11
     u = escape(serie.unidad or "")
     s = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" class="cabra-svg" '
          f'aria-label="{escape(serie.titulo)}: meta contra real por semana ({serie.modo})">']
     # bandas grises horizontales, como en la gráfica de referencia
-    k = 5
-    for j in range(k):
-        ya, yb = Y(lo + (hi - lo) * j / k), Y(lo + (hi - lo) * (j + 1) / k)
-        if j % 2:
+    k = max(1, round((hi - lo) / paso))
+    dec_eje = 0 if paso >= 1 else (1 if paso >= 0.1 else 2)
+    for j in range(k + 1):
+        ya = Y(lo + paso * j)
+        if j < k and j % 2:
+            yb = Y(lo + paso * (j + 1))
             s.append(f'<rect x="{x0}" y="{yb:.1f}" width="{x1 - x0}" height="{ya - yb:.1f}" fill="#E9EDF0"/>')
+        if pct and lo + paso * j > 100 + 1e-9:
+            continue  # un porcentaje no pasa de 100: el espacio de arriba queda sin etiqueta
         s.append(f'<text x="{x0 - 6}" y="{ya + 4:.1f}" text-anchor="end" font-size="{fs - 1}" fill="{TEXTO2}">'
-                 f'{_num(lo + (hi - lo) * j / k, (2 if hi - lo < 5 else 1) if hi - lo < 20 else 0)}</text>')
+                 f'{_num(lo + paso * j, dec_eje)}</text>')
     for i, sm in enumerate(sems):
         if sm == "inicio":
             d = viernes_de(sems[1]) - timedelta(days=4)  # lunes de la primera semana

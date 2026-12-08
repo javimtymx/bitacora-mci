@@ -96,7 +96,7 @@ def serie_predictiva(p, fila, sems: list[str]) -> SerieCabra:
             ar += v or 0.0
             meta.append(am if hay_meta else None)
             real.append(ar if i <= ult else None)
-    return SerieCabra(titulo=p.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=1, sems=sems,
+    return SerieCabra(titulo=p.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=1 if nivel else 0, sems=sems,
                       meta=meta, real=real, capturado=cap, sentido=sentido, pred_id=p.id)
 
 
@@ -148,7 +148,7 @@ def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
         if not hay_meta:
             meta = [None] * len(sems)
         nota = "Acumulado con la meta actual: la meta mensual se reparte entre las semanas del mes; el real se suma al cierre de cada mes."
-    return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec, sems=sems,
+    return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec if nivel else 0, sems=sems,
                       meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota)
 
 
