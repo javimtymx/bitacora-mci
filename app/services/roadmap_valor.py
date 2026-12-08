@@ -24,6 +24,7 @@ import math
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
 
 from sqlalchemy import func, select, update
@@ -66,14 +67,15 @@ NOMBRE_ETAPA = {"insumos": "Reunir propuestas de valor", "sin_propuesta": "Clust
                 "alegrias": "Consolidar alegrías", "productos": "Consolidar productos y servicios",
                 "aliviadores": "Consolidar aliviadores", "creadores": "Consolidar creadores de alegrías",
                 "epicas": "Consolidar épicas", "calcular": "Encaje y oportunidad", "roadmap": "Proponer sprints de valor"}
-LOTE = 60                 # elementos por llamada al consolidar
-LOTE_LIGERO = 8           # clusters sin propuesta por llamada
+LOTE = 40                 # elementos por llamada al consolidar (modelo rápido)
+LOTE_LIGERO = 8           # clusters sin propuesta por llamada (modelo rápido)
+PARALELO = 4              # llamadas a GuardIA a la vez dentro de una etapa
 MAX_SIN_PROPUESTA = 40
 CAPACIDAD = 13            # puntos de esfuerzo por sprint (S=1, M=2, L=3, XL=5 por historia)
 MAX_SPRINTS = 12
 INTENTOS = 3
 ESPERAS = (5, 20, 45)
-LATIDO_VENCIDO = 240
+LATIDO_VENCIDO = 90       # el latido se escribe cada 20 s: 90 s sin señal = el proceso murió
 EST = {"S": 1, "M": 2, "L": 3, "XL": 5}
 HORAS = {"S": 4, "M": 10, "L": 20, "XL": 40}
 MOSCOW = {"must": 3.0, "should": 1.5, "could": 0.5, "wont": 0.0}
@@ -104,6 +106,30 @@ def reportar(texto: str, llamada: bool = False) -> None:
             s.commit()
     except Exception:  # noqa: BLE001
         log.debug("No se pudo reportar el avance del lienzo %s", lid, exc_info=True)
+
+
+def en_paralelo(fn, tareas: list, aviso=None) -> list:
+    """Corre fn(tarea) para cada tarea, PARALELO a la vez, y devuelve los resultados en el orden de las tareas.
+    Los hilos heredan el lienzo para reportar avance; aviso(terminadas, total) se llama al terminar cada una."""
+    if len(tareas) <= 1:
+        return [fn(t) for t in tareas]
+    lid = getattr(_hilo, "lid", None)
+
+    def con_lienzo(t):
+        _hilo.lid = lid
+        try:
+            return fn(t)
+        finally:
+            _hilo.lid = None
+
+    out: list = [None] * len(tareas)
+    with ThreadPoolExecutor(max_workers=min(PARALELO, len(tareas))) as ex:
+        futuros = {ex.submit(con_lienzo, t): i for i, t in enumerate(tareas)}
+        for hechas, f in enumerate(as_completed(futuros), 1):
+            out[futuros[f]] = f.result()  # si una falla, la etapa entera se reintenta
+            if aviso:
+                aviso(hechas, len(tareas))
+    return out
 
 
 # ---------------------------------------------------------------- utilidades
@@ -233,53 +259,72 @@ def etapa_insumos(db: Session, lz: LienzoMaestro) -> None:
 
 # ---------------------------------------------------------------- 2. clusters sin propuesta (extracción ligera)
 
-def etapa_sin_propuesta(db: Session, lz: LienzoMaestro) -> None:
-    prog = _prog(lz)
-    pend = [i for i in prog.get("sin_pv", []) if str(i) not in (prog.get("ligeros") or {})]
-    votos = _votos(db)
-    while pend:
-        lote = [db.get(Iniciativa, i) for i in pend[:LOTE_LIGERO]]
-        lote = [x for x in lote if x]
-        if not lote:
-            break
-        hechos = len(prog.get("sin_pv", [])) - len(pend)
-        reportar(f"Perfil ligero de clusters sin propuesta: {hechos + 1}–{hechos + len(lote)} de {len(prog.get('sin_pv', []))}", llamada=True)
-        txt = "\n".join(f"{n}. {x.titulo} — {x.descripcion[:400]}" + (f" · cita: «{x.cita[:200]}»" if x.cita else "")
-                        for n, x in enumerate(lote, 1))
-        prompt = f"""Estos son clusters (iniciativas) del Círculo de Innovación de OneCore, software de comercio exterior y
+def _perfil_ligero(txt: str) -> dict:
+    prompt = f"""Estos son clusters (iniciativas) del Círculo de Innovación de OneCore, software de comercio exterior y
 aduanas en México. Aún no tienen propuesta de valor. Para cada uno, extrae su perfil del cliente mínimo, solo con lo
 que el texto sostiene: hasta 3 trabajos (con importancia 1-5), 3 frustraciones (con severidad 1-5 y frecuencia
-alta|media|baja) y 2 alegrías. Lenguaje de negocio neutro.
+alta|media|baja) y 2 alegrías. Lenguaje de negocio neutro y breve.
 
 {txt}
 
 JSON: {{"clusters":[{{"n":1,"trabajos":[{{"texto":"...","importancia":4}}],"frustraciones":[{{"texto":"...","severidad":4,
 "frecuencia":"media"}}],"alegrias":[{{"texto":"..."}}]}}]}}"""
-        res, _m = ia.cliente().pedir_json(prompt, max_tokens=3500)
+    res, _m = ia.cliente().pedir_json(prompt, rapido=True, max_tokens=3500)
+    return res
+
+
+def etapa_sin_propuesta(db: Session, lz: LienzoMaestro) -> None:
+    prog = _prog(lz)
+    total = len(prog.get("sin_pv", []))
+    pend = [i for i in prog.get("sin_pv", []) if str(i) not in (prog.get("ligeros") or {})]
+    votos = _votos(db)
+    while pend:
+        # una ronda: hasta PARALELO lotes a la vez; al terminar la ronda se guarda
+        lotes = []
+        for k in range(0, min(len(pend), LOTE_LIGERO * PARALELO), LOTE_LIGERO):
+            lote = [x for x in (db.get(Iniciativa, i) for i in pend[k:k + LOTE_LIGERO]) if x]
+            if lote:
+                lotes.append(lote)
+        if not lotes:
+            break
+        hechos = total - len(pend)
+        n_ronda = sum(len(l) for l in lotes)
+        reportar(f"Perfil ligero de clusters sin propuesta: {hechos + 1}–{hechos + n_ronda} de {total} "
+                 f"({len(lotes)} lote(s) a la vez)")
+        textos = ["\n".join(f"{n}. {x.titulo} — {x.descripcion[:400]}" + (f" · cita: «{x.cita[:200]}»" if x.cita else "")
+                            for n, x in enumerate(lote, 1)) for lote in lotes]
+
+        def pedir(txt):
+            reportar(f"Perfil ligero de clusters sin propuesta: {hechos + 1}–{hechos + n_ronda} de {total}", llamada=True)
+            return _perfil_ligero(txt)
+
+        resultados = en_paralelo(pedir, textos, lambda h, t: reportar(
+            f"Perfil ligero de clusters sin propuesta: {h} de {t} lote(s) listos ({hechos + 1}–{hechos + n_ronda} de {total})"))
         lig = dict(prog.get("ligeros") or {})
         raw = prog["raw"]
-        por_n = {int(c.get("n", 0)): c for c in (res.get("clusters") or []) if isinstance(c, dict) and str(c.get("n", "")).isdigit()}
-        for n, ini in enumerate(lote, 1):
-            c = por_n.get(n) or {}
-            base = {"ini": ini.id, "cluster": ini.titulo[:120], "mci": ini.mci_id, "votos": votos.get(ini.id, 0), "hipotesis": True,
-                    "ligero": True, "resuelto": "no", "ev": [{"c": f"C{ini.id}", "tipo": "cluster", "origen": ini.titulo[:100],
-                                                              "cita": (ini.cita or "")[:200], "url": ""}]}
-            for k, x in enumerate((c.get("trabajos") or [])[:3], 1):
-                if isinstance(x, dict) and x.get("texto"):
-                    raw["trabajos"].append({**base, "k": f"ini{ini.id}:T{k}", "texto": str(x["texto"])[:300],
-                                            "importancia": pvs._num(x.get("importancia"), 3), "tipo": "funcional"})
-            for k, x in enumerate((c.get("frustraciones") or [])[:3], 1):
-                if isinstance(x, dict) and x.get("texto"):
-                    raw["frustraciones"].append({**base, "k": f"ini{ini.id}:F{k}", "texto": str(x["texto"])[:300],
-                                                 "severidad": pvs._num(x.get("severidad"), 3),
-                                                 "frecuencia": pvs._uno(x.get("frecuencia"), ("alta", "media", "baja"), "media")})
-            for k, x in enumerate((c.get("alegrias") or [])[:2], 1):
-                if isinstance(x, dict) and x.get("texto"):
-                    raw["alegrias"].append({**base, "k": f"ini{ini.id}:A{k}", "texto": str(x["texto"])[:300], "tipo": "esperada"})
-            lig[str(ini.id)] = True
+        for lote, res in zip(lotes, resultados):
+            por_n = {int(c.get("n", 0)): c for c in (res.get("clusters") or []) if isinstance(c, dict) and str(c.get("n", "")).isdigit()}
+            for n, ini in enumerate(lote, 1):
+                c = por_n.get(n) or {}
+                base = {"ini": ini.id, "cluster": ini.titulo[:120], "mci": ini.mci_id, "votos": votos.get(ini.id, 0), "hipotesis": True,
+                        "ligero": True, "resuelto": "no", "ev": [{"c": f"C{ini.id}", "tipo": "cluster", "origen": ini.titulo[:100],
+                                                                  "cita": (ini.cita or "")[:200], "url": ""}]}
+                for k, x in enumerate((c.get("trabajos") or [])[:3], 1):
+                    if isinstance(x, dict) and x.get("texto"):
+                        raw["trabajos"].append({**base, "k": f"ini{ini.id}:T{k}", "texto": str(x["texto"])[:300],
+                                                "importancia": pvs._num(x.get("importancia"), 3), "tipo": "funcional"})
+                for k, x in enumerate((c.get("frustraciones") or [])[:3], 1):
+                    if isinstance(x, dict) and x.get("texto"):
+                        raw["frustraciones"].append({**base, "k": f"ini{ini.id}:F{k}", "texto": str(x["texto"])[:300],
+                                                     "severidad": pvs._num(x.get("severidad"), 3),
+                                                     "frecuencia": pvs._uno(x.get("frecuencia"), ("alta", "media", "baja"), "media")})
+                for k, x in enumerate((c.get("alegrias") or [])[:2], 1):
+                    if isinstance(x, dict) and x.get("texto"):
+                        raw["alegrias"].append({**base, "k": f"ini{ini.id}:A{k}", "texto": str(x["texto"])[:300], "tipo": "esperada"})
+                lig[str(ini.id)] = True
         prog["ligeros"], prog["raw"] = lig, raw
         _guardar(lz, progreso=prog, latido=utcnow())
-        db.commit()  # cada lote queda guardado
+        db.commit()  # cada ronda queda guardada
         pend = [i for i in prog.get("sin_pv", []) if str(i) not in lig]
 
 
@@ -291,12 +336,13 @@ def _pedir_grupos(textos: list[str], que: str, aviso: str = "") -> list[tuple[st
     prompt = f"""Agrupa estos elementos de tipo «{que}» de los clientes de OneCore (software de comercio exterior y
 aduanas en México). Junta en un mismo grupo los que expresan LO MISMO aunque estén dichos con otras palabras; si
 son distintos, van en grupos distintos. Cada número va en exactamente un grupo. Para cada grupo escribe un texto
-maestro claro, de negocio, neutro y de máximo 160 caracteres.
+maestro claro, de negocio, neutro y de máximo 140 caracteres.
 
 {lista}
 
 JSON: {{"grupos":[{{"texto":"...","miembros":[1,4]}}]}}"""
-    res, _m = ia.cliente().pedir_json(prompt, max_tokens=min(8000, 400 + 60 * len(textos)))
+    # agrupar es trabajo de clasificación: modelo rápido y salida corta
+    res, _m = ia.cliente().pedir_json(prompt, rapido=True, max_tokens=min(6000, 300 + 45 * len(textos)))
     vistos: set[int] = set()
     out: list[tuple[str, list[int]]] = []
     for g in res.get("grupos") or []:
@@ -328,12 +374,20 @@ def consolidar(textos: list[str], que: str, nivel: int = 0) -> list[tuple[str, l
     paso = "Consolidando" if nivel == 0 else f"Uniendo grupos (vuelta {nivel + 1}) de"
     if len(textos) <= LOTE:
         return _pedir_grupos(textos, que, f"{paso} {que}: {len(textos)} elementos en un solo lote")
-    parciales: list[tuple[str, list[int]]] = []
     n = math.ceil(len(textos) / LOTE)
-    for k, ini in enumerate(range(0, len(textos), LOTE), 1):
-        aviso = f"{paso} {que}: lote {k} de {n} (elementos {ini + 1}–{min(ini + LOTE, len(textos))} de {len(textos)})"
-        for t, ms in _pedir_grupos(textos[ini:ini + LOTE], que, aviso):
+    inicios = list(range(0, len(textos), LOTE))
+    reportar(f"{paso} {que}: {n} lotes de hasta {LOTE} elementos ({len(textos)} en total), {min(PARALELO, n)} a la vez")
+    grupos = en_paralelo(
+        lambda ini: _pedir_grupos(textos[ini:ini + LOTE], que,
+                                  f"{paso} {que}: {n} lotes de {len(textos)} elementos, {min(PARALELO, n)} a la vez"),
+        inicios,
+        lambda h, t: reportar(f"{paso} {que}: {h} de {t} lotes listos ({len(textos)} elementos)"))
+    parciales: list[tuple[str, list[int]]] = []
+    for ini, gs in zip(inicios, grupos):
+        for t, ms in gs:
             parciales.append((t, [ini + m for m in ms]))
+    if nivel >= 3 or (nivel >= 1 and len(parciales) > 0.9 * len(textos)):
+        return parciales  # ya casi no se fusiona nada más: otra vuelta solo gastaría tiempo
     unidos = consolidar([t for t, _ in parciales], que, nivel + 1)
     return [(t, sorted({i for p in ps for i in parciales[p][1]})) for t, ps in unidos]
 
@@ -772,7 +826,7 @@ def avance(lz: LienzoMaestro) -> dict:
     return {"hechas": hechas, "total": len(ETAPAS), "etapa": NOMBRE_ETAPA.get(lz.etapa, ""), "pct": round(hechas / len(ETAPAS) * 100),
             "detalle": lz.detalle or "", "llamadas": lz.llamadas or 0, "senal_seg": senal, "senal": _hace(senal),
             "lleva": _hace((ahora - lz.creado).total_seconds()) if lz.creado else "—",
-            "sin_senal": senal is not None and senal > 120, "reintento": actual.get("estado") == "reintentando",
+            "sin_senal": senal is not None and senal > 60, "reintento": actual.get("estado") == "reintentando",
             "error_etapa": actual.get("error", ""), "intentos": actual.get("intentos", 0),
             "etapas": [{"clave": k, "nombre": NOMBRE_ETAPA[k], **(et.get(k) or {"estado": "pendiente"})} for k in ETAPAS]}
 

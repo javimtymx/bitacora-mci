@@ -25,7 +25,7 @@
     <span>Lleva: <b data-rm="lleva">{{ avance.lleva }}</b></span>
     <span>Llamadas a GuardIA: <b data-rm="llamadas">{{ avance.llamadas }}</b></span>
   </div>
-  <div class="small rm-aviso" data-rm="aviso" {{ '' if avance.sin_senal or avance.reintento else 'hidden' }}>{% if avance.reintento %}Reintentando: {{ avance.error_etapa }}{% elif avance.sin_senal %}Sin señal hace {{ avance.senal }}. Si pasa de 4 minutos, el cálculo se reanuda solo desde donde se quedó al abrir esta página.{% endif %}</div>
+  <div class="small rm-aviso" data-rm="aviso" {{ '' if avance.sin_senal or avance.reintento else 'hidden' }}>{% if avance.reintento %}Reintentando: {{ avance.error_etapa }}{% elif avance.sin_senal %}Sin señal hace {{ avance.senal }}. Si pasa de minuto y medio, esta página lo reanuda sola desde donde se quedó.{% endif %}</div>
   <div class="rm-etapas" data-rm="etapas">{% for e in avance.etapas %}<span class="tag {{ 'g' if e.estado == 'listo' else ('o' if e.estado in ('corriendo', 'reintentando') else 'n') }}">{{ e.nombre }}{{ ' · reintentando' if e.estado == 'reintentando' }}</span>{% endfor %}</div>
 </section>
 {% elif lz and lz.estado == 'error' %}
@@ -184,7 +184,7 @@
       caja.querySelector(".rm-vivo").classList.toggle("alerta", !!d.sin_senal);
       var av = q("aviso");
       if (d.reintento) { av.hidden = false; av.textContent = "Reintentando: " + (d.error_etapa || ""); }
-      else if (d.sin_senal) { av.hidden = false; av.textContent = "Sin señal hace " + d.senal + ". Si pasa de 4 minutos, el cálculo se reanuda solo desde donde se quedó al abrir esta página."; }
+      else if (d.sin_senal) { av.hidden = false; av.textContent = "Sin señal hace " + d.senal + ". Si pasa de minuto y medio, esta página lo reanuda sola desde donde se quedó."; }
       else av.hidden = true;
       q("etapas").innerHTML = d.etapas.map(function (e) {
         var c = e.estado === "listo" ? "g" : (e.estado === "corriendo" || e.estado === "reintentando" ? "o" : "n");
