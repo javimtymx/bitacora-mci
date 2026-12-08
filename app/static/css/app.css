@@ -1159,3 +1159,12 @@ a.rm-card:hover{box-shadow:0 2px 10px rgba(5,59,63,.12);border-color:#19B5C6}
 .rm-vivo.alerta{background:#F59E0B}
 @keyframes rm-latido{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
 .rm-aviso{margin-top:6px;padding:8px 10px;border-radius:8px;background:#FFF7E6;color:#92400E}
+
+/* tabla de valores bajo la gráfica meta contra real */
+.cb-tabla{overflow-x:auto;margin:10px auto 0;max-width:900px}
+.cb-tabla table{border-collapse:collapse;width:100%;font-size:13px}
+.cb-tabla th,.cb-tabla td{padding:5px 8px;border-bottom:1px solid var(--line,#E3E8EC);white-space:nowrap}
+.cb-tabla th{font-size:11px;font-weight:600;color:var(--muted,#6B7680);text-transform:none}
+.cb-tabla td:first-child,.cb-tabla th:first-child{text-align:left;position:sticky;left:0;background:#fff}
+.cb-tabla .num{text-align:right}
+.cb-tabla tbody tr:last-child td{border-bottom:0}

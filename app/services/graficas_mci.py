@@ -43,6 +43,15 @@ class SerieCabra:
         return any(x is not None for x in self.real) or any(x is not None for x in self.meta)
 
     @property
+    def etiquetas(self) -> list[str]:
+        """«S46 · 13/11» por semana (viernes de la semana), para la tabla bajo la gráfica."""
+        out = []
+        for sm in self.sems:
+            d = indicadores.viernes_de(sm)
+            out.append(f"S{int(sm.split('-W')[1])} · {d.day}/{d.month}")
+        return out
+
+    @property
     def ultimo(self) -> tuple[float | None, float | None]:
         """(real, meta) en la última semana con real."""
         for r, m in zip(reversed(self.real), reversed(self.meta)):

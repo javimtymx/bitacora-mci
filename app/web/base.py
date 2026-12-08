@@ -164,6 +164,8 @@ TEMPLATES.env.filters["con_imagenes"] = _con_imagenes
 TEMPLATES.env.filters["sin_imagenes"] = _sin_imagenes
 TEMPLATES.env.filters["evid_json"] = _evid_json
 TEMPLATES.env.filters["nota_json"] = _nota_json
+from .graficas import corto as _corto  # noqa: E402
+TEMPLATES.env.filters["corto"] = _corto
 from ..models import TIPOS_OPORTUNIDAD as _TIPOS_OP  # noqa: E402
 TEMPLATES.env.globals.update(tipos_oportunidad=_TIPOS_OP, fmt_fecha=util.fmt_fecha, fmt_dia=util.fmt_dia, dias_desde=util.dias_desde,
                              num_semana=util.num_semana, md=md, valor=valor, menu_lateral=accesos.menu_lateral,

@@ -4,6 +4,12 @@
   {% elif r is not none %}<span class="tag n">Real {{ valor(r, sp.unidad, sp.dec) }} · sin meta</span>
   {% else %}<span class="tag n">Sin capturas en el periodo</span>{% endif %}
 {%- endmacro %}
+{% macro cabra_tabla(sp) -%}{% set pct = (sp.unidad or '').strip().startswith('%') %}
+  <div class="cb-tabla"><table><thead><tr><th>{{ 'Acumulado' if sp.modo == 'acumulado' else 'Semana' }}{% if sp.unidad and not pct %} <span class="muted">({{ sp.unidad }})</span>{% endif %}</th>{% for et in sp.etiquetas %}<th class="num">{{ et }}</th>{% endfor %}</tr></thead><tbody>
+    <tr><td>{{ cons.graf.logo }} Meta</td>{% for v in sp.meta %}<td class="num muted">{{ (v|corto(sp.dec)) ~ ('%' if pct and v is not none else '') }}</td>{% endfor %}</tr>
+    <tr><td>🚶 Real</td>{% for v in sp.real %}{% set ok = sp.capturado[loop.index0] %}<td class="num{{ '' if ok else ' muted' }}"{% if v is not none and not ok %} title="Sin captura esa semana"{% endif %}>{% if v is none %}—{% elif ok %}<b>{{ v|corto(sp.dec) }}{{ '%' if pct }}</b>{% else %}{{ v|corto(sp.dec) }}{{ '%' if pct }}{% endif %}</td>{% endfor %}</tr>
+  </tbody></table></div>
+{%- endmacro %}
 <div data-vista-panel="graf" hidden>
   <div class="row between small muted" style="gap:14px;margin-top:-4px;flex-wrap:wrap">
     <span>Semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }} (últimos 2 meses, hasta la semana actual).</span>
@@ -17,6 +23,7 @@
       {{ cabra_resumen(x.serie) }}
     </div>
     <div class="cb-graf">{{ x.svg }}</div>
+    {{ cabra_tabla(x.serie) }}
     {% if x.svgs %}<div class="cap" style="margin:14px 0 6px">Palancas (medidas predictivas) · clic en una para verla en grande</div>
     <div class="cb-grid">{% for sp, svg, k in x.svgs %}
       <div class="cb-pal" role="button" tabindex="0" data-open="cb-palm" data-fill-cb-pal-i="{{ k }}" title="Ver en grande con sus compromisos por mes"><div class="row between" style="gap:8px;align-items:flex-start"><b class="small">{{ sp.titulo }}</b><span class="small muted">{{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}</span></div>

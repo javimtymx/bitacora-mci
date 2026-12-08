@@ -1,4 +1,4 @@
-{% from "_ui.html" import icon with context %}{% from "_tablero_graficas.html" import cabra_resumen with context %}{% for x in cons.graf.mcis %}
+{% from "_ui.html" import icon with context %}{% from "_tablero_graficas.html" import cabra_resumen, cabra_tabla with context %}{% for x in cons.graf.mcis %}
 <div class="overlay" id="cb-ej-{{ x.mci.id }}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="cbt-{{ x.mci.id }}" style="max-width:920px">
   <div class="mh"><div class="col" style="gap:2px"><span class="muted small">{{ x.mci.nombre }} · semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }}</span><h2 id="cbt-{{ x.mci.id }}">Compromisos ejecutados por mes</h2></div>
     <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
@@ -41,6 +41,7 @@
       <button class="cbp-flecha" type="button" data-cbp="-1" aria-label="Palanca anterior">‹</button>
       <div class="cb-graf">{{ sl.svg }}</div>
       <button class="cbp-flecha" type="button" data-cbp="1" aria-label="Palanca siguiente">›</button></div>
+    {{ cabra_tabla(sp) }}
     <h3 style="margin:4px 0 0">Compromisos por mes</h3>
     {% for mes, r in sl.meses %}
     <section class="cb-mes">

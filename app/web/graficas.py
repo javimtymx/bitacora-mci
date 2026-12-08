@@ -223,6 +223,21 @@ def _num(v: float, dec: int) -> str:
     return txt.rstrip("0").rstrip(".") if "." in txt else txt
 
 
+def corto(v, dec: int = 1) -> str:
+    """Cifras grandes abreviadas para leerse de un vistazo: 6,300 → 6.3k · 55,000 → 55k · 1,250,000 → 1.3M."""
+    if v is None:
+        return "—"
+    v = float(v)
+    a = abs(v)
+    if a >= 1_000_000:
+        txt, suf = f"{v / 1_000_000:.1f}", "M"
+    elif a >= 1_000:
+        txt, suf = (f"{v / 1_000:.1f}" if a < 100_000 else f"{v / 1_000:.0f}"), "k"
+    else:
+        return _num(v, dec)
+    return (txt[:-2] if txt.endswith(".0") else txt) + suf
+
+
 def cabra(serie, grande: bool = True) -> Markup:
     """Meta (marca OneCore, punteada con triángulos) contra real (persona, línea sólida con círculos), semana a semana."""
     from datetime import timedelta
@@ -249,6 +264,7 @@ def cabra(serie, grande: bool = True) -> Markup:
     # eje con marcas redondas (1, 2 o 5 × 10ⁿ); en acumulado siempre enteras
     lo, hi, paso = _escala(lo, hi, enteros=serie.modo == "acumulado")
     pct = (serie.unidad or "").strip().startswith("%")
+    miles = max(abs(lo), abs(hi)) >= 1000  # el eje en «k» o «M» cuando las cifras son grandes
     Y = lambda v: y1 - (v - lo) / (hi - lo) * (y1 - y0)
     fs = 12 if grande else 11
     u = escape(serie.unidad or "")
@@ -265,7 +281,7 @@ def cabra(serie, grande: bool = True) -> Markup:
         if pct and lo + paso * j > 100 + 1e-9:
             continue  # un porcentaje no pasa de 100: el espacio de arriba queda sin etiqueta
         s.append(f'<text x="{x0 - 6}" y="{ya + 4:.1f}" text-anchor="end" font-size="{fs - 1}" fill="{TEXTO2}">'
-                 f'{_num(lo + paso * j, dec_eje)}</text>')
+                 f'{corto(lo + paso * j, dec_eje) if miles else _num(lo + paso * j, dec_eje)}</text>')
     for i, sm in enumerate(sems):
         if sm == "inicio":
             d = viernes_de(sems[1]) - timedelta(days=4)  # lunes de la primera semana
@@ -310,6 +326,15 @@ def cabra(serie, grande: bool = True) -> Markup:
     if ir is not None:
         s.append(f'<text x="{X(ir) + 6:.1f}" y="{Y(reales[ir]) + tam * .35:.1f}" font-size="{tam}">'
                  f'🚶<title>Real (persona)</title></text>')
+        # el valor actual, encima del último punto real (con halo blanco para que se lea sobre las líneas)
+        txt = corto(reales[ir], serie.dec) + ("%" if pct else "")
+        ya = Y(reales[ir]) - (12 if grande else 10)
+        if ya < y0 + 4:
+            ya = Y(reales[ir]) + (22 if grande else 18)
+        s.append(f'<text x="{X(ir):.1f}" y="{ya:.1f}" text-anchor="{"end" if ir == n - 1 else "middle"}" '
+                 f'font-size="{fs + (3 if grande else 1)}" font-weight="700" fill="{TEAL}" stroke="#fff" stroke-width="4" '
+                 f'paint-order="stroke" class="cb-actual">{escape(txt)}<title>Valor actual: {_num(reales[ir], serie.dec)} {u}'
+                 f'</title></text>')
     if not vals:
         s.append(f'<text x="{(x0 + x1) / 2}" y="{(y0 + y1) / 2}" text-anchor="middle" font-size="{fs + 1}" '
                  f'fill="{TEXTO2}">Sin capturas ni meta en estas semanas</text>')
