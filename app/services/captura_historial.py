@@ -154,3 +154,57 @@ def grid(db: Session, tipo: str, obj) -> tuple[list[Celda], list[tuple[str, int]
         else:
             meses.append((c.mes, 1))
     return celdas, meses, log
+
+
+def periodos(tipo: str) -> list[str]:
+    return ventana_meses() if tipo == "mci" else ventana_semanas()
+
+
+def encabezado(tipo: str) -> tuple[list[tuple[str, str, bool]], list[tuple[str, int]]]:
+    """Columnas [(periodo, etiqueta, es_actual)] y meses [(mes, columnas)] para un grid de varios indicadores."""
+    cols = []
+    actual = indicadores.mes_actual() if tipo == "mci" else semana_iso(hoy())
+    for p in periodos(tipo):
+        if tipo == "mci":
+            cols.append((p, indicadores.nombre_mes(p), p == actual))
+        else:
+            d = indicadores.viernes_de(p)
+            cols.append((p, f"S{int(p.split('-W')[1])} · {d.day}/{d.month}", p == actual))
+    meses: list[tuple[str, int]] = []
+    for p, _e, _a in cols:
+        mes = p if tipo == "mci" else indicadores.mes_de(p)
+        if meses and meses[-1][0] == mes:
+            meses[-1] = (mes, meses[-1][1] + 1)
+        else:
+            meses.append((mes, 1))
+    return cols, meses
+
+
+def guardar_lote(db: Session, tipo: str, objs: dict, form, usuario_id: int, motivo: str) -> tuple[int, int, list[str], list[str]]:
+    """Guarda las celdas «v_<id>_<periodo>» de varios indicadores. Regresa (nuevos, cambios, cambian_sin_motivo,
+    malos). Si hay valores existentes que cambian y no hay motivo, no guarda nada (lo decide quien llama)."""
+    pers = periodos(tipo)
+    nuevos: list[tuple[object, str, float]] = []
+    malos, cambian = [], []
+    for oid, obj in objs.items():
+        actuales = mediciones(db, tipo, obj.versiones, pers)
+        for p in pers:
+            raw = str(form.get(f"v_{oid}_{p}") or "").strip().replace(",", "").rstrip("%")
+            if not raw:
+                continue
+            try:
+                val = float(raw)
+            except ValueError:
+                malos.append(f"{obj.nombre} · {p}")
+                continue
+            if p in actuales and abs(float(actuales[p].valor) - val) >= 1e-9:
+                cambian.append(f"{obj.nombre} · {p}")
+            nuevos.append((obj, p, val))
+    if malos or (cambian and len(motivo.strip()) < 5):
+        return 0, 0, cambian, malos
+    n_nuevo = n_cambio = 0
+    for obj, p, val in nuevos:
+        r = guardar(db, tipo, obj, p, val, usuario_id, motivo)
+        n_nuevo += r == "nuevo"
+        n_cambio += r == "cambio"
+    return n_nuevo, n_cambio, [], []

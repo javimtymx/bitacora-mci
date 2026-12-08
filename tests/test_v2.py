@@ -248,7 +248,7 @@ def test_ventas_automaticas_desde_panel_ayf(admin, mario, db):
     t_mario = mario.get("/?area=ventas").text
     assert "250,000" not in t_mario and "Panel AyF · informativo" not in t_admin  # el recuadro informativo se quitó
     # la captura manual ya no ofrece los indicadores automáticos
-    assert f'name="valor_{_mci(db).id}"' not in admin.get("/indicadores/captura").text  # automático: no se captura
+    assert f'name="v_{_mci(db).id}_' not in admin.get("/indicadores/captura").text.split('id="predictivas"')[0]  # automático: no se captura
 
 
 def test_vista_consolidada_por_area(admin, db):
@@ -281,7 +281,7 @@ def test_ventas_por_frentes_con_panel_ayf_informativo(admin, mario, db):
     t_admin, t_mario = admin.get("/?area=ventas").text, mario.get("/?area=ventas").text
     assert "CrossSelling · clientes actuales cotizados" in t_admin
     assert "Panel AyF · informativo" not in t_admin and "130,000" not in t_mario  # el recuadro de Panel AyF se quitó
-    assert f'name="valor_{cs.id}"' in admin.get("/indicadores/captura").text
+    assert f'name="v_{cs.id}_' in admin.get("/indicadores/captura").text.split('id="predictivas"')[0]
 
 
 def test_compromisos_dentro_de_cada_predictiva(admin, db, monkeypatch):

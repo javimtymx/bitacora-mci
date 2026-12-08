@@ -317,30 +317,58 @@ def _puede_capturar(u: Usuario, m: Mci) -> bool:
 @router.get("/indicadores/captura")
 def captura(request: Request, mes: str | None = None, semana: str | None = None, db: Session = Depends(get_db),
             u: Usuario = Depends(usuario_actual)):
-    """MCI: un valor por mes. Medidas predictivas: un valor por semana."""
-    mes = indicadores.mes_valido(mes)
-    sems_disp = indicadores.semanas(8)
-    sem = semana if semana in sems_disp else sems_disp[-1]
+    """Grid de captura de los últimos 3 meses: MCI por mes y medidas predictivas por semana, con señales de faltante y
+    de cambio reciente; cada renglón abre su bitácora."""
     todas = [m for m in indicadores.mcis_de(db) if _puede_capturar(u, m)]
     ms = [m for m in todas if not ventas_auto.es_auto(m)]
     if not todas:
         raise HTTPException(403, "No tienes indicadores de captura manual.")
-    filas = []
-    for m in ms:
-        v = catalogo.version_vigente(m.versiones, indicadores.ultimo_dia(mes)) or catalogo.version_vigente(m.versiones)
-        med = db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_([x.id for x in m.versiones]),
-                                               Medicion.periodo == mes)) if m.versiones else None
-        sr = indicadores.serie_mci(db, m, 1, None, n_meses=4)
-        previos = [p for p in sr.meses if p.mes < mes][-3:]
-        actual = next((p for p in sr.meses if p.mes == mes), None)
-        filas.append({"m": m, "v": v, "med": med, "prev": previos,
-                      "obj": actual.objetivo if actual else indicadores.objetivo(v, indicadores.ultimo_dia(mes)),
-                      "dec": indicadores.decimales(m)})
     preds = [p for m in todas for p in m.predictivas if p.activo]
-    sems4 = indicadores.semanas(4, sem)
-    pfilas = [{"p": p, "v": v, "fila": fila} for p, v, fila in indicadores.matriz_predictivas(db, preds, sems4, [])]
-    return render(request, "captura_mediciones.html", u, "indicadores", filas=filas, pfilas=pfilas, sem=sem, mes=mes,
-                  meses=indicadores.meses_disponibles(), semanas=sems_disp, nombre_mes=indicadores.nombre_mes)
+    # grid de captura: un renglón por indicador y una columna por periodo (3 meses), con señales y bitácora
+    gm = [(m, catalogo.version_vigente(m.versiones), ch.grid(db, "mci", m)[0], indicadores.decimales(m)) for m in ms]
+    gp = [(p, catalogo.version_vigente(p.versiones), ch.grid(db, "pred", p)[0], 1) for p in preds]
+    cols_m, meses_m = ch.encabezado("mci")
+    cols_p, meses_p = ch.encabezado("pred")
+    notas = {m.id: (db.scalar(select(Medicion.nota).where(Medicion.tipo == "mci", Medicion.version_id.in_([x.id for x in m.versiones]),
+                                                          Medicion.periodo == indicadores.mes_actual())) if m.versiones else None) for m in ms}
+    return render(request, "captura_mediciones.html", u, "indicadores", gm=gm, gp=gp, cols_m=cols_m, meses_m=meses_m,
+                  cols_p=cols_p, meses_p=meses_p, notas=notas, auto=[m for m in todas if ventas_auto.es_auto(m)],
+                  mes_actual=indicadores.mes_actual(), nombre_mes=indicadores.nombre_mes, dias_reciente=ch.DIAS_RECIENTE)
+
+
+@router.post("/indicadores/captura-grid")
+async def guardar_captura_grid(request: Request, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    """Guarda el grid de Indicadores › Captura (sección MCI o predictivas). Corregir un valor existente pide motivo."""
+    form = await request.form()
+    tipo = "mci" if form.get("seccion") == "mci" else "pred"
+    todas = [m for m in indicadores.mcis_de(db) if _puede_capturar(u, m)]
+    if tipo == "mci":
+        objs = {m.id: m for m in todas if not ventas_auto.es_auto(m)}
+    else:
+        objs = {p.id: p for m in todas for p in m.predictivas if p.activo}
+    motivo = str(form.get("motivo") or "").strip()
+    n_nuevo, n_cambio, sin_motivo, malos = ch.guardar_lote(db, tipo, objs, form, u.id, motivo)
+    ancla = "#mci" if tipo == "mci" else "#predictivas"
+    if malos:
+        flash(request, "No se guardó: hay valores que no son números (" + ", ".join(malos[:4]) + ").", "error")
+        return ir("/indicadores/captura" + ancla)
+    if sin_motivo:
+        flash(request, f"No se guardó: cambiaste {len(sin_motivo)} valor(es) ya capturado(s); escribe el motivo del cambio.", "error")
+        return ir("/indicadores/captura" + ancla)
+    if tipo == "mci":  # nota del mes actual
+        for m in objs.values():
+            if f"nota_{m.id}" in form:
+                nota = str(form.get(f"nota_{m.id}") or "").strip()[:500] or None
+                med = ch.medicion(db, "mci", m.versiones, indicadores.mes_actual())
+                if med is not None and (med.nota or None) != nota:
+                    med.nota = nota
+    db.commit()
+    if n_nuevo or n_cambio:
+        partes = ([f"{n_nuevo} capturado(s)"] if n_nuevo else []) + ([f"{n_cambio} corregido(s) con su motivo en la bitácora"] if n_cambio else [])
+        flash(request, "Listo: " + " y ".join(partes) + ".")
+    else:
+        flash(request, "No hubo cambios en los valores.")
+    return ir("/indicadores/captura" + ancla)
 
 
 @router.post("/indicadores/captura")

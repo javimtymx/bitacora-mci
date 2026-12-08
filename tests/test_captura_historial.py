@@ -75,3 +75,28 @@ def test_sin_permiso_no_captura(admin, db):
     med = db.scalar(select(Medicion).where(Medicion.version_id.in_(vp), Medicion.periodo == sem))
     assert med is None or float(med.valor) != 9
     assert db.scalar(select(Edicion).where(Edicion.entidad == "med_pred", Edicion.entidad_id == p.id)) is None
+
+
+def test_pantalla_captura_en_grid(manuel, db):
+    m, p = _pred_de_manuel(db)
+    sems, meses = ch.ventana_semanas(), ch.ventana_meses()
+    html = manuel.get("/indicadores/captura").text
+    assert f'name="v_{m.id}_{meses[-1]}"' in html and f'name="v_{p.id}_{sems[-1]}"' in html
+    assert f'href="/indicadores/historial/pred/{p.id}"' in html  # cada renglón abre su bitácora
+    # capturar varias semanas y meses a la vez
+    manuel.post("/indicadores/captura-grid", data={"seccion": "predictivas", f"v_{p.id}_{sems[-4]}": "2", f"v_{p.id}_{sems[-5]}": "1"})
+    manuel.post("/indicadores/captura-grid", data={"seccion": "mci", f"v_{m.id}_{meses[0]}": "11", f"nota_{m.id}": "Cierre"})
+    db.expire_all()
+    vp = [v.id for v in p.versiones]
+    assert db.scalar(select(Medicion).where(Medicion.version_id.in_(vp), Medicion.periodo == sems[-5])).valor == 1
+    vm = [v.id for v in m.versiones]
+    assert db.scalar(select(Medicion).where(Medicion.tipo == "mci", Medicion.version_id.in_(vm), Medicion.periodo == meses[0])).valor == 11
+    # corregir sin motivo: no guarda nada del lote
+    manuel.post("/indicadores/captura-grid", data={"seccion": "predictivas", f"v_{p.id}_{sems[-5]}": "9", f"v_{p.id}_{sems[-6]}": "7"})
+    db.expire_all()
+    assert db.scalar(select(Medicion).where(Medicion.version_id.in_(vp), Medicion.periodo == sems[-5])).valor == 1
+    assert db.scalar(select(Medicion).where(Medicion.version_id.in_(vp), Medicion.periodo == sems[-6])) is None
+    manuel.post("/indicadores/captura-grid", data={"seccion": "predictivas", f"v_{p.id}_{sems[-5]}": "9", "motivo": "Faltaba un registro"})
+    db.expire_all()
+    assert db.scalar(select(Medicion).where(Medicion.version_id.in_(vp), Medicion.periodo == sems[-5])).valor == 9
+    assert any(e.motivo == "Faltaba un registro" and e.antes["valor"] == 1 for e in ch.bitacora(db, "pred", p.id))

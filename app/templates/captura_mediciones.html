@@ -1,36 +1,90 @@
 {% extends "base.html" %}{% from "_ui.html" import icon with context %}
 {% block title %}Captura de indicadores{% endblock %}
+{# Grid de captura: un renglón por indicador, una columna por periodo de los últimos 3 meses. Corregir un valor ya
+   capturado pide motivo y queda en la bitácora del indicador (botón «Bitácora» de cada renglón). #}
+{% macro grid(seccion, filas, cols, meses, unidad_meta) %}
+<div class="ch-scroll"><table class="ch-grid cm-grid">
+  <thead>
+    <tr><th class="ch-fija" rowspan="{{ 1 if seccion == 'mci' else 2 }}">Indicador</th>
+      {% for mes, n in meses %}<th colspan="{{ n }}" class="ch-mes">{{ nombre_mes(mes) }}</th>{% endfor %}
+      {% if seccion == 'mci' %}<th class="ch-mes" rowspan="1" style="min-width:240px">Nota de {{ nombre_mes(mes_actual, false)|lower }}</th>{% endif %}</tr>
+    {% if seccion != 'mci' %}<tr>{% for p, et, act in cols %}<th class="ch-per {{ 'hoy' if act }}">{{ et }}</th>{% endfor %}</tr>{% endif %}
+  </thead>
+  <tbody>
+  {% for obj, v, celdas, dec in filas %}{% set mt = (v.meta if seccion == 'mci' else v.meta_semanal) if v else none %}
+    <tr>
+      <th class="ch-fija cm-nom"><b>{{ obj.nombre }}</b>
+        <span class="small muted">{{ obj.area.nombre if seccion == 'mci' else obj.mci.nombre }} · meta {{ valor(mt|float, v.unidad, dec) ~ unidad_meta if mt is not none else 'sin meta' }}</span>
+        {% set mods = celdas|selectattr('modificado')|list %}
+        <a class="cm-bit {{ 'rec' if mods }}" href="/indicadores/historial/{{ seccion }}/{{ obj.id }}" data-pantalla="Captura · {{ obj.nombre }}">{{ icon('clock', 12) }}Bitácora{% if mods %} · cambió hace poco{% endif %}</a></th>
+      {% for c in celdas %}{% set falta = c.valor is none %}
+      <td class="ch-cel {{ 'falta' if falta }} {{ 'reciente' if c.modificado }} {{ 'hoy' if c.actual }}"
+          title="{{ obj.nombre }} · {{ c.etiqueta }}{% if c.meta is not none %} · meta {{ valor(c.meta, '', dec) }}{% endif %}{% if c.modificado %} · modificado {{ hora_local(c.modificado.creado) }}: {{ valor(c.modificado.antes.valor, '', dec) }} → {{ valor(c.modificado.despues.valor, '', dec) }}{% elif falta %} · sin capturar{% endif %}">
+        {% if c.modificado %}<span class="ch-pin"></span>{% endif %}
+        <input class="ch-in" name="v_{{ obj.id }}_{{ c.periodo }}" inputmode="decimal" value="{{ '%g'|format(c.valor) if c.valor is not none else '' }}"
+               data-orig="{{ '%g'|format(c.valor) if c.valor is not none else '' }}" placeholder="—" aria-label="{{ obj.nombre }} · {{ c.etiqueta }}">
+      </td>{% endfor %}
+      {% if seccion == 'mci' %}<td><input class="input cm-nota" name="nota_{{ obj.id }}" maxlength="500" value="{{ notas.get(obj.id) or '' }}" placeholder="Fuente o contexto (opcional)"></td>{% endif %}
+    </tr>
+  {% else %}<tr><td class="muted" colspan="{{ cols|length + 2 }}">{{ 'Tus indicadores de resultado se calculan solos.' if seccion == 'mci' else 'Sin medidas predictivas.' }}</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+<div class="row small muted ch-ley">
+  <span><i class="ch-sw falta"></i>Sin capturar</span><span><i class="ch-sw reciente"></i>Modificado en los últimos {{ dias_reciente }} días</span>
+  <span><i class="ch-sw hoy"></i>{{ 'Mes actual' if seccion == 'mci' else 'Semana actual' }}</span><span><i class="ch-sw cambio"></i>Lo que estás cambiando</span>
+</div>
+<div class="ch-motivo" hidden>
+  <div class="field"><label>Motivo del cambio <span class="muted small">(cambias valores que ya estaban capturados; queda en la bitácora de cada indicador)</span></label>
+    <input class="input" name="motivo" maxlength="300" placeholder="Ej. Se recontó con el reporte de cierre"></div>
+</div>
+{% endmacro %}
+
 {% block content %}
 <div class="top"><div class="col" style="gap:4px"><h1>Captura de indicadores</h1>
-  <span class="muted">El resultado de cada meta (MCI) se captura <b>una vez al mes</b>. Las medidas predictivas se siguen capturando <b>por semana</b>.</span></div></div>
+  <span class="muted">Captura lo que falta de los últimos 3 meses: el resultado de cada meta (MCI) <b>por mes</b> y las medidas predictivas <b>por semana</b>. Cada corrección queda en la bitácora.</span></div></div>
 
-<form class="card pad" method="post"><input type="hidden" name="seccion" value="mci"><input type="hidden" name="semana" value="{{ sem }}">
-  <div class="row between"><div class="col" style="gap:2px"><h2>Resultado del mes · metas (MCI)</h2>
-    <span class="small muted">Queda ligado a la versión de la meta vigente al cierre del mes. Capturar de nuevo el mismo mes reemplaza el valor.</span></div>
-    <select class="input" name="mes" style="width:200px" aria-label="Mes" onchange="location.href='?mes='+this.value+'&semana={{ sem }}'">{% for m_ in meses|reverse %}<option value="{{ m_ }}" {{ 'selected' if m_==mes }}>{{ nombre_mes(m_) }}</option>{% endfor %}</select></div>
-  <div class="tbl"><table><thead><tr><th>Indicador</th><th>Meta vigente</th><th class="num">Meses anteriores</th><th class="num">Objetivo {{ nombre_mes(mes, false)|lower }}</th><th style="width:160px">Valor {{ nombre_mes(mes, false)|lower }}</th><th>Nota</th></tr></thead><tbody>
-  {% for f in filas %}<tr><td><b>{{ f.m.nombre }}</b><div class="muted small">{{ f.m.area.nombre }}</div></td>
-    <td class="small">{% if f.v %}{{ valor(f.v.meta, f.v.unidad, f.dec) }} · {{ 'acumulado' if f.v.tipo_meta=='acumulado' else 'nivel' }}{% else %}—{% endif %}</td>
-    <td class="num small">{% for x in f.prev %}<span title="{{ nombre_mes(x.mes) }}">{{ nombre_mes(x.mes, false)[:3] }} {{ valor(x.valor, '', f.dec) if x.valor is not none else '—' }}</span>{{ ' · ' if not loop.last }}{% else %}—{% endfor %}</td>
-    <td class="num small">{{ valor(f.obj, '', f.dec) if f.obj is not none else '—' }}</td>
-    <td><input class="input" name="valor_{{ f.m.id }}" inputmode="decimal" value="{{ valor(f.med.valor, '', 4) if f.med else '' }}" aria-label="Valor de {{ f.m.nombre }} en {{ nombre_mes(mes) }}"></td>
-    <td><input class="input" name="nota_{{ f.m.id }}" value="{{ f.med.nota or '' if f.med else '' }}" placeholder="Fuente o contexto (opcional)"></td></tr>
-  {% else %}<tr><td colspan="6" class="muted">Tus indicadores de resultado se calculan solos.</td></tr>{% endfor %}
-  </tbody></table></div>
-  <button class="btn yellow" style="align-self:flex-start">{{ icon('ok') }}Guardar {{ nombre_mes(mes)|lower }}</button>
+<form class="card pad ch-card cm-form" method="post" action="/indicadores/captura-grid" id="mci" autocomplete="off"><input type="hidden" name="seccion" value="mci">
+  <div class="col" style="gap:2px"><h2>Resultado del mes · metas (MCI)</h2>
+    <span class="small muted">Cada mes queda ligado a la versión de la meta vigente al cierre de ese mes.{% if auto %} {{ auto|map(attribute='nombre')|join(', ') }} se mide{{ 'n' if auto|length > 1 }} solo{{ 's' if auto|length > 1 }} (CFDI).{% endif %}</span></div>
+  {{ grid('mci', gm, cols_m, meses_m, ' por mes') }}
+  {% if gm %}<div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="small muted">Dejar una celda vacía no borra el valor capturado.</span>
+    <button class="btn yellow">{{ icon('ok') }}Guardar metas (MCI)</button></div>{% endif %}
 </form>
 
-<form class="card pad" method="post" id="predictivas"><input type="hidden" name="seccion" value="predictivas"><input type="hidden" name="mes" value="{{ mes }}">
-  <div class="row between"><div class="col" style="gap:2px"><h2>Medidas predictivas · por semana</h2>
+<form class="card pad ch-card cm-form" method="post" action="/indicadores/captura-grid" id="predictivas" autocomplete="off"><input type="hidden" name="seccion" value="predictivas">
+  <div class="col" style="gap:2px"><h2>Medidas predictivas · por semana</h2>
     <span class="small muted">Lo que el equipo controla en la semana. Los compromisos se registran contra estas medidas.</span></div>
-    <select class="input" name="semana" style="width:200px" aria-label="Semana" onchange="location.href='?mes={{ mes }}&semana='+this.value+'#predictivas'">{% for s in semanas|reverse %}<option value="{{ s }}" {{ 'selected' if s==sem }}>Semana {{ num_semana(s) }} · {{ s[:4] }}</option>{% endfor %}</select></div>
-  <div class="tbl"><table><thead><tr><th>Medida predictiva</th><th>Meta semanal</th><th class="num">Semanas anteriores</th><th style="width:160px">Valor S{{ num_semana(sem) }}</th></tr></thead><tbody>
-  {% for f in pfilas %}{% set act = f.fila[-1] %}<tr><td><b>{{ f.p.nombre }}</b><div class="muted small">{{ f.p.mci.nombre }}</div></td>
-    <td class="small">{{ valor(f.v.meta_semanal, f.v.unidad, 1) if f.v and f.v.meta_semanal is not none else 'Sin meta · defínela en Catálogo' }}</td>
-    <td class="num small">{% for c in f.fila[:-1] %}{% if c.estado %}<span class="tag {{ c.estado }}">{{ valor(c.valor, '', 1) }}</span>{% else %}—{% endif %}{{ ' ' if not loop.last }}{% else %}—{% endfor %}</td>
-    <td><input class="input" name="pred_{{ f.p.id }}" inputmode="decimal" value="{{ valor(act.valor, '', 4) if act.valor is not none else '' }}" aria-label="Valor de {{ f.p.nombre }}"></td></tr>
-  {% else %}<tr><td colspan="4" class="muted">Sin medidas predictivas.</td></tr>{% endfor %}
-  </tbody></table></div>
-  <button class="btn yellow" style="align-self:flex-start">{{ icon('ok') }}Guardar semana {{ num_semana(sem) }}</button>
+  {{ grid('pred', gp, cols_p, meses_p, ' por semana') }}
+  {% if gp %}<div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="small muted">Dejar una celda vacía no borra el valor capturado.</span>
+    <button class="btn yellow">{{ icon('ok') }}Guardar medidas predictivas</button></div>{% endif %}
 </form>
+{% endblock %}
+{% block modals %}
+<script>(function () {
+  document.querySelectorAll(".cm-form").forEach(function (f) {
+    var box = f.querySelector(".ch-motivo"), mot = box && box.querySelector("input");
+    function revisar() {
+      var cambia = false;
+      f.querySelectorAll(".ch-in").forEach(function (i) {
+        var o = i.dataset.orig, v = i.value.trim(), dif = v !== "" && v !== o;
+        i.closest("td").classList.toggle("cambio", dif);
+        if (dif && o !== "") cambia = true;
+      });
+      if (box) { box.hidden = !cambia; mot.required = cambia; mot.minLength = cambia ? 5 : 0; }
+    }
+    f.addEventListener("input", revisar); revisar();
+    // Enter baja al mismo periodo del siguiente indicador; las flechas se mueven como en una hoja
+    f.addEventListener("keydown", function (e) {
+      var t = e.target; if (!t.classList.contains("ch-in")) return;
+      var td = t.closest("td"), tr = td.parentElement, col = Array.prototype.indexOf.call(tr.children, td), dest = null;
+      if (e.key === "Enter" || e.key === "ArrowDown") { var n = tr.nextElementSibling; dest = n && n.children[col] && n.children[col].querySelector(".ch-in"); }
+      else if (e.key === "ArrowUp") { var pr = tr.previousElementSibling; dest = pr && pr.children[col] && pr.children[col].querySelector(".ch-in"); }
+      else if (e.key === "ArrowRight" && t.selectionStart === t.value.length) { var nx = td.nextElementSibling; dest = nx && nx.querySelector(".ch-in"); }
+      else if (e.key === "ArrowLeft" && t.selectionStart === 0) { var pv = td.previousElementSibling; dest = pv && pv.querySelector(".ch-in"); }
+      if (e.key === "Enter") e.preventDefault();
+      if (dest) { e.preventDefault(); dest.focus(); dest.select(); }
+    });
+    var hoy = f.querySelector("td.ch-cel.hoy"); if (hoy) { var sc = f.querySelector(".ch-scroll"); sc.scrollLeft = hoy.offsetLeft - sc.clientWidth / 2; }
+  });
+})();</script>
 {% endblock %}

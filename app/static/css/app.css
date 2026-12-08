@@ -1089,3 +1089,11 @@ section[id]{scroll-margin-top:72px} /* que la barra fija de pestañas no tape el
 .ch-sw{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid #E3E8EC}
 .ch-sw.falta{background:#FFF7E6}.ch-sw.reciente{box-shadow:inset 0 0 0 2px #F59E0B;background:#fff}.ch-sw.hoy{background:#E6F6F8}.ch-sw.cambio{background:#E8F5EE;box-shadow:inset 0 0 0 2px #16A34A}
 .ch-mod td{background:#FFFBF2}
+/* Indicadores › Captura en grid (varios indicadores) */
+.cm-grid .cm-nom{min-width:260px;max-width:320px;white-space:normal;vertical-align:middle;background:#fff}
+.cm-grid .cm-nom b{display:block;font-size:14px;line-height:1.25}
+.cm-grid .cm-nom .small{display:block;font-weight:400;margin-top:2px}
+.cm-bit{display:inline-flex;align-items:center;gap:4px;margin-top:5px;font-size:12px;font-weight:600;color:#0F766E;text-decoration:none}
+.cm-bit:hover{text-decoration:underline}.cm-bit.rec{color:#B45309}
+.cm-grid thead .ch-fija{vertical-align:bottom;background:#F7F9FA;z-index:3}
+.cm-nota{min-width:220px}
