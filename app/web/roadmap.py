@@ -40,7 +40,7 @@ def _contexto(db: Session) -> dict:
     n_inis = db.scalar(select(Iniciativa.id).limit(1)) is not None
     con_pv = len({i for (i,) in db.execute(select(PropuestaValor.iniciativa_id).where(PropuestaValor.estado == "listo"))})
     total = len(list(db.scalars(select(Iniciativa.id).where(Iniciativa.decision != "descartar"))))
-    borrador = db.scalar(select(RoadmapVersion).where(RoadmapVersion.estado == "borrador").order_by(RoadmapVersion.version.desc()).limit(1))
+    borrador = next(iter(rv.ordenados(db, RoadmapVersion, RoadmapVersion.estado == "borrador", orden=(RoadmapVersion.version.desc(),), limite=1)), None)
     return {"lz": lz, "listo": listo, "hay_clusters": n_inis, "con_pv": con_pv, "total_clusters": total, "borrador": borrador}
 
 
@@ -52,14 +52,13 @@ def ver(request: Request, fondo: BackgroundTasks, tab: str = "roadmap", vista: s
     if lz and rv.vencido(lz):  # el proceso se cayó: se reanuda donde se quedó
         _arrancar(fondo, lz)
     tab = tab if tab in TABS else "roadmap"
-    tarjetas = list(db.scalars(select(RoadmapTarjeta).where(RoadmapTarjeta.estado != "descartada")
-                               .order_by(RoadmapTarjeta.orden, RoadmapTarjeta.id)))
+    tarjetas = rv.ordenados(db, RoadmapTarjeta, RoadmapTarjeta.estado != "descartada", orden=(RoadmapTarjeta.orden, RoadmapTarjeta.id))
     carriles = [c for c in rv.CARRILES if any(t.carril == c for t in tarjetas)]
     mad = rv.madurez(db, listo)
     puntos = rv.mapa_puntos(listo) if listo else []
     mcis = {m.id: m for m in db.scalars(select(Mci))}
     avances = {t.id: rv.avance_tarjeta(t) for t in tarjetas if t.proyecto_id}
-    versiones = list(db.scalars(select(RoadmapVersion).order_by(RoadmapVersion.version.desc()).limit(30)))
+    versiones = rv.ordenados(db, RoadmapVersion, orden=(RoadmapVersion.version.desc(),), limite=30)
     return render(request, "roadmap.html", u, "roadmap", tab=tab, vista="equipo" if vista == "equipo" else "socio",
                   tarjetas=tarjetas, carriles=carriles, horizontes=ROADMAP_HORIZONTES, estados=ROADMAP_ESTADOS,
                   madurez=mad, mapa_svg=graficas.mapa_oportunidades(puntos) if puntos else None,
@@ -229,8 +228,7 @@ def a_proyecto(tid: int, request: Request, db: Session = Depends(get_db), u: Usu
 @router.get("/roadmap/presentar")
 def presentar(request: Request, db: Session = Depends(get_db), u: Usuario = Depends(requiere_lider)):
     listo = rv.ultimo_lienzo(db, listo=True)
-    tarjetas = list(db.scalars(select(RoadmapTarjeta).where(RoadmapTarjeta.estado != "descartada")
-                               .order_by(RoadmapTarjeta.orden, RoadmapTarjeta.id)))
+    tarjetas = rv.ordenados(db, RoadmapTarjeta, RoadmapTarjeta.estado != "descartada", orden=(RoadmapTarjeta.orden, RoadmapTarjeta.id))
     carriles = [c for c in rv.CARRILES if any(t.carril == c for t in tarjetas)]
     puntos = rv.mapa_puntos(listo) if listo else []
     enc = Counter(e["encaje"] for b in rv.CLIENTE for e in ((listo.bloques or {}).get(b, []) if listo else []))

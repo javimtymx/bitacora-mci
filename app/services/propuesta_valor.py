@@ -80,8 +80,10 @@ class EtapaFallida(Exception):
 # ---------------------------------------------------------------- ciclo de vida
 
 def ultima(db: Session, ini: Iniciativa) -> PropuestaValor | None:
-    return db.scalar(select(PropuestaValor).where(PropuestaValor.iniciativa_id == ini.id)
-                     .order_by(PropuestaValor.version.desc()).limit(1))
+    # se ordena solo el id: ordenar filas con JSON grandes agota la memoria de ordenamiento de MySQL (error 1038)
+    pid = db.scalar(select(PropuestaValor.id).where(PropuestaValor.iniciativa_id == ini.id)
+                    .order_by(PropuestaValor.version.desc()).limit(1))
+    return db.get(PropuestaValor, pid) if pid else None
 
 
 def iniciar(db: Session, ini: Iniciativa, u: Usuario) -> PropuestaValor:

@@ -99,11 +99,23 @@ def _carril(*textos: str) -> str:
     return "Plataforma y transversal"
 
 
+def ordenados(db: Session, modelo, *condiciones, orden=(), limite: int | None = None) -> list:
+    """Filas ordenadas sin que MySQL ordene las columnas JSON grandes (eso agota su memoria de ordenamiento,
+    error 1038): primero se ordenan solo los ids y luego se cargan las filas."""
+    q = select(modelo.id).where(*condiciones).order_by(*orden)
+    if limite:
+        q = q.limit(limite)
+    ids = list(db.scalars(q))
+    if not ids:
+        return []
+    filas = {f.id: f for f in db.scalars(select(modelo).where(modelo.id.in_(ids)))}
+    return [filas[i] for i in ids if i in filas]
+
+
 def ultimo_lienzo(db: Session, listo: bool = False) -> LienzoMaestro | None:
-    q = select(LienzoMaestro)
-    if listo:
-        q = q.where(LienzoMaestro.estado == "listo")
-    return db.scalar(q.order_by(LienzoMaestro.version.desc()).limit(1))
+    cond = [LienzoMaestro.estado == "listo"] if listo else []
+    r = ordenados(db, LienzoMaestro, *cond, orden=(LienzoMaestro.version.desc(),), limite=1)
+    return r[0] if r else None
 
 
 def _votos(db: Session) -> dict[int, int]:
@@ -131,7 +143,8 @@ def etapa_insumos(db: Session, lz: LienzoMaestro) -> None:
     hips: list[dict] = []
     usadas, sin_pv = [], []
     inis = list(db.scalars(select(Iniciativa).where(Iniciativa.decision != "descartar")))
-    ultimo_c = db.scalar(select(CirculoInnovacion).order_by(CirculoInnovacion.id.desc()).limit(1))
+    cid = db.scalar(select(CirculoInnovacion.id).order_by(CirculoInnovacion.id.desc()).limit(1))
+    ultimo_c = db.get(CirculoInnovacion, cid) if cid else None
     for ini in inis:
         pv = pvs.ultima(db, ini)
         p = (pv.perfil or {}) if pv else {}

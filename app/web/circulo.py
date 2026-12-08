@@ -143,8 +143,9 @@ def _iniciativa(db: Session, cid: int, iid: int) -> Iniciativa:
 def propuesta(cid: int, iid: int, request: Request, fondo: BackgroundTasks, v: int | None = None,
               db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     ini = _iniciativa(db, cid, iid)
-    versiones = list(db.scalars(select(PropuestaValor).where(PropuestaValor.iniciativa_id == ini.id)
-                                .order_by(PropuestaValor.version.desc())))
+    # se ordena en Python: ordenar en MySQL filas con JSON grandes agota su memoria de ordenamiento (error 1038)
+    versiones = sorted(db.scalars(select(PropuestaValor).where(PropuestaValor.iniciativa_id == ini.id)),
+                       key=lambda x: -x.version)
     pv = next((x for x in versiones if x.version == v), None) if v else (versiones[0] if versiones else None)
     if pv and pv.estado in ("pendiente", "corriendo") and pvs.vencida(pv):
         fondo.add_task(pvs.correr, pv.id)  # quedó a medias (reinicio o tiempo agotado): se reanuda sola
