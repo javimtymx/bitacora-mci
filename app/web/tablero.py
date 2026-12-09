@@ -103,7 +103,7 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
         sems_hoy = _semanas_vista(db, area, preds, sem_hoy)
         comps_tt = list(db.scalars(select(Compromiso).where(Compromiso.area_id == area.id, Compromiso.semana.in_(sems_hoy))))
     from ..services import graficas_mci
-    graf = graficas_mci.tablero(db, indicadores.mcis_de(db, area.id), preds)
+    graf = graficas_mci.tablero(db, indicadores.mcis_de(db, area.id), preds, indicadores.mes_de(sem))
     graf["logo"] = graficas.logo_onecore(15)
     graf["slides"] = []  # modal de palancas: una lámina por palanca del área, en orden, para avanzar y retroceder
     for x in graf["mcis"]:

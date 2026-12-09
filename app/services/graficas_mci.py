@@ -50,7 +50,7 @@ class SerieCabra:
             return [indicadores.nombre_mes(ms) for ms in self.sems]
         out = []
         for sm in self.sems:
-            d = indicadores.viernes_de(sm)
+            d = indicadores.lunes_de(sm)
             out.append(f"S{int(sm.split('-W')[1])} · {d.day}/{d.month}")
         return out
 
@@ -80,11 +80,12 @@ class SerieCabra:
         return r <= m if self.sentido == "menor" else r >= m
 
 
-def n_viernes(mes: str) -> int:
+def n_semanas(mes: str) -> int:
+    """Semanas del mes = lunes que caen en él (la semana es del mes en que empieza)."""
     d = date(int(mes[:4]), int(mes[5:7]), 1)
     n = 0
     while d.strftime("%Y-%m") == mes:
-        n += d.weekday() == 4
+        n += d.weekday() == 0
         d += timedelta(days=1)
     return n or 4
 
@@ -93,8 +94,9 @@ def _es_nivel(unidad: str, tipo_meta: str = "nivel", fuente: str = "captura") ->
     return (unidad or "").strip().startswith("%") or tipo_meta == "acumulado" or fuente.startswith("cfdi")
 
 
-def ventana() -> list[str]:
-    return indicadores.semanas(SEMANAS, semana_iso(hoy()))
+def ventana(mes: str | None = None) -> list[str]:
+    """Las SEMANAS semanas que terminan en la última semana del mes elegido (o en la actual, sin mes)."""
+    return indicadores.semanas(SEMANAS, indicadores.ultima_semana(mes) if mes else semana_iso(hoy()))
 
 
 def serie_predictiva(p, fila, sems: list[str], por_semana: bool = False) -> SerieCabra:
@@ -207,15 +209,15 @@ def ejecutados_por_mes(db: Session, m: Mci, preds, sems: list[str], matriz) -> l
     return out
 
 
-def tablero(db: Session, mcis: list[Mci], preds) -> dict:
-    """Todo lo que necesita la pestaña Gráfica del área."""
-    sems = ventana()
+def tablero(db: Session, mcis: list[Mci], preds, mes: str | None = None) -> dict:
+    """Todo lo que necesita la pestaña Gráfica del área, hasta el mes elegido en el tablero."""
+    sems = ventana(mes)
     matriz = indicadores.matriz_predictivas(db, preds, sems, [])
     out = []
     for m in mcis:
         ps = [p for p in preds if p.mci_id == m.id]
         filas = [(p, v, f) for p, v, f in matriz if p.mci_id == m.id]
-        out.append({"mci": m, "serie": serie_mci(db, m),
+        out.append({"mci": m, "serie": serie_mci(db, m, indicadores.meses(MESES_MCI, mes) if mes else None),
                     "palancas": [serie_predictiva(p, f, sems) for p, _v, f in filas],
                     "semanales": [serie_predictiva(p, f, sems, por_semana=True) for p, _v, f in filas],
                     "meses": ejecutados_por_mes(db, m, ps, sems, filas)})

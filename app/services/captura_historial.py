@@ -141,7 +141,8 @@ def grid(db: Session, tipo: str, obj) -> tuple[list[Celda], list[tuple[str, int]
             dia = indicadores.viernes_de(p)
             v = catalogo.version_vigente(obj.versiones, dia)
             meta = float(v.meta_semanal) if v and v.meta_semanal is not None else None
-            mes, et = indicadores.mes_de(p), f"S{int(p.split('-W')[1])} · {dia.day}/{dia.month}"
+            lu = indicadores.lunes_de(p)
+            mes, et = indicadores.mes_de(p), f"S{int(p.split('-W')[1])} · {lu.day}/{lu.month}"
         mods = [e for e in log if (e.antes or {}).get("periodo") == p and _es_modificacion(e)]
         rec = next((e for e in mods if e.creado >= desde), None)
         m = meds.get(p)
@@ -168,7 +169,7 @@ def encabezado(tipo: str) -> tuple[list[tuple[str, str, bool]], list[tuple[str, 
         if tipo == "mci":
             cols.append((p, indicadores.nombre_mes(p), p == actual))
         else:
-            d = indicadores.viernes_de(p)
+            d = indicadores.lunes_de(p)
             cols.append((p, f"S{int(p.split('-W')[1])} · {d.day}/{d.month}", p == actual))
     meses: list[tuple[str, int]] = []
     for p, _e, _a in cols:

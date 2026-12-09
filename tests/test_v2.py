@@ -62,7 +62,7 @@ def test_inicio_de_seguimiento_y_meses(db):
     from app.services.util import inicio_seguimiento
     ini = inicio_seguimiento()
     assert all(s >= ini for s in indicadores.semanas(20))
-    assert indicadores.mes_de("2026-W45") == "2026-11" and indicadores.mes_de("2026-W49") == "2026-12"
+    assert indicadores.mes_de("2026-W45") == "2026-11" and indicadores.mes_de("2026-W49") == "2026-11" and indicadores.mes_de("2026-W50") == "2026-12"
     assert indicadores.nombre_mes("2026-11") == "Noviembre 2026"
     assert indicadores.ultimo_dia("2026-02").day == 28
     assert indicadores.meses_disponibles()[0] == indicadores.mes_inicio()

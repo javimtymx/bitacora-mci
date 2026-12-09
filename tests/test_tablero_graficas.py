@@ -32,8 +32,11 @@ def test_predictiva_acumulada_y_nivel():
     assert "Inicio" not in str(graficas.cabra(s2))  # en nivel (porcentajes) no se arranca en 0
 
 
-def test_n_viernes():
-    assert gm.n_viernes("2026-12") == 4 and gm.n_viernes("2026-10") == 5
+def test_n_semanas_y_mes_del_lunes():
+    from app.services import indicadores as ind
+    assert gm.n_semanas("2026-12") == 4 and gm.n_semanas("2026-11") == 5
+    assert ind.mes_de("2026-W49") == "2026-11" and ind.mes_de("2026-W50") == "2026-12"  # S49 empieza el lun 30/nov
+    assert ind.ultima_semana("2026-11") == "2026-W49" and ind.ultima_semana("2026-12") == "2026-W53"
 
 
 

@@ -30,6 +30,11 @@ def viernes_de(semana: str) -> date:
     return date.fromisocalendar(int(y), int(w), 5)
 
 
+def lunes_de(semana: str) -> date:
+    y, w = semana.split("-W")
+    return date.fromisocalendar(int(y), int(w), 1)
+
+
 def semanas(n: int, hasta: str | None = None) -> list[str]:
     """Las últimas n semanas hasta `hasta`, sin las anteriores al inicio del seguimiento (al menos una)."""
     fin = viernes_de(hasta) if hasta else hoy()
@@ -41,7 +46,14 @@ def semanas(n: int, hasta: str | None = None) -> list[str]:
 # ---------------------------------------------------------------- meses
 
 def mes_de(semana: str) -> str:
-    return viernes_de(semana).strftime("%Y-%m")
+    """Una semana pertenece al mes en que EMPIEZA (su lunes): la S49 de 2026 (lun 30/nov) es de noviembre."""
+    return lunes_de(semana).strftime("%Y-%m")
+
+
+def ultima_semana(mes: str) -> str:
+    """La última semana del mes (la de su último lunes), aunque todavía no llegue."""
+    d = ultimo_dia(mes)
+    return semana_iso(d - timedelta(days=d.weekday()))
 
 
 def mes_actual() -> str:
@@ -94,7 +106,7 @@ def mes_valido(mes: str | None) -> str:
 
 
 def semanas_mes(mes: str) -> list[str]:
-    """Semanas cuyo viernes cae en el mes, desde el inicio del seguimiento y hasta la semana actual."""
+    """Semanas que empiezan (lunes) en el mes, desde el inicio del seguimiento y hasta la semana actual."""
     actual, ini = semana_iso(hoy()), inicio_seguimiento()
     d = date(int(mes[:4]), int(mes[5:7]), 1)
     out = []

@@ -296,7 +296,7 @@ def cabra(serie, grande: bool = True) -> Markup:
             d = viernes_de(sems[1]) - timedelta(days=4)  # lunes de la primera semana
             et = f"Inicio{'' if not grande else f' · {d.day}/{d.month}'}"
         else:
-            d = viernes_de(sm)
+            d = viernes_de(sm) - timedelta(days=4)  # se rotula con su lunes (la semana es del mes en que empieza)
             et = f'S{int(sm.split("-W")[1])}{"" if not grande else f" · {d.day}/{d.month}"}'
         s.append(f'<text x="{X(i):.1f}" y="{H - 10}" text-anchor="middle" font-size="{fs - 1}" fill="{TEXTO2}">{et}</text>')
 
