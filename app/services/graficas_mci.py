@@ -40,6 +40,7 @@ class SerieCabra:
     periodo: str = "semana"  # semana (claves 2026-W48) | mes (claves 2026-11)
     meta_final: float | None = None  # meta con fecha (avance desde una línea base): a dónde se llega
     meta_final_txt: str = ""
+    con_fecha: bool = False  # meta de avance con línea base y fecha: la meta de cada mes es lo esperado a la fecha
 
     @property
     def hay_datos(self) -> bool:
@@ -189,7 +190,8 @@ def serie_mci(db: Session, m: Mci, meses: list[str] | None = None) -> SerieCabra
             final, txt = meta[-1], f"Meta acumulada a {indicadores.nombre_mes(meses[-1], anio=False)[:3].lower()}"
     return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec if nivel else 0,
                       sems=list(meses), meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota, periodo="mes",
-                      meta_final=final, meta_final_txt=txt)
+                      meta_final=final, meta_final_txt=txt,
+                      con_fecha=bool(nivel and vig and vig.tipo_meta == "acumulado" and vig.fecha_meta))
 
 
 @dataclass
