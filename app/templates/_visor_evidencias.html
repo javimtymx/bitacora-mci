@@ -6,6 +6,13 @@
                  "notas": c.notas|selectattr("texto")|map("nota_json")|list} | tojson }}'
   data-arch='{{ c.evidencias|map("evid_json")|list|tojson }}' title="Ver evidencias y notas">{{ icon('clip', 13) }}{{ etiqueta if etiqueta is not none else 'Ver evidencias (%d)'|format(c.evidencias|length) }}</button>
 {%- endmacro %}
+{% macro chips_evidencias(c, clase='ev-chip') -%}{# un botón por archivo: abre el visor en ese archivo #}
+{%- if c.evidencias -%}{% set info = {"folio": "CMP-%04d" % c.id, "texto": c.texto, "url": "/compromisos/%d" % c.id,
+                 "responsable": c.responsable.nombre if c.responsable else "", "limite": c.fecha_limite.strftime("%d/%m/%Y"),
+                 "notas": c.notas|selectattr("texto")|map("nota_json")|list} | tojson %}{% set arch = c.evidencias|map("evid_json")|list|tojson %}
+<span class="ev-chips">{% for ev in c.evidencias %}<button type="button" class="{{ clase }}" data-visor data-inicio="{{ ev.id }}" data-evid='{{ info }}' data-arch='{{ arch }}' title="Ver {{ ev.nombre }}">{{ icon('clip', 12) }}<span>{{ ev.nombre }}</span></button>{% endfor %}</span>
+{%- endif -%}
+{%- endmacro %}
 {% macro boton_sospecha(c) -%}
 {%- if c.cierre_veredicto in ('dudoso', 'no_corresponde') -%}{% set d = c.cierre_detalle or {} %}
 <button type="button" class="tt-sosp noprint" data-sospecha
@@ -45,5 +52,5 @@
       <span class="rp-visor-lbl" id="rp-visor-lbl-notas">Notas de seguimiento</span><ol class="rp-visor-notas" id="rp-visor-notas"></ol></div>
     <div class="rp-visor-ver" id="rp-visor-ver"></div></div>
 </dialog>
-<script src="/static/js/visor_evidencias.js?v=4"></script>
+<script src="/static/js/visor_evidencias.js?v=5"></script>
 {% endmacro %}

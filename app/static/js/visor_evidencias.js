@@ -97,7 +97,7 @@
       notas.appendChild(li);
     });
     $("rp-visor-lbl-notas").hidden = !(info.notas || []).length;
-    if (arch.length) mostrar(arch[0]);
+    if (arch.length) mostrar(arch.find((a) => String(a.id) === b.dataset.inicio) || arch[0]);
     else { ver.innerHTML = ""; ver.appendChild(el("p", "rp-visor-nada", "Este compromiso no tiene evidencias cargadas.")); }
     dlg.showModal();
   });

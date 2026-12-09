@@ -1179,3 +1179,10 @@ span.pm-acu,span.pm-sem{display:none}html:not([data-palmodo="acu"]) span.pm-sem,
 .cb-res-w{margin:4px 0 2px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .cb-res{white-space:normal;max-width:100%}
 .cb-res-n{font-size:12px}
+
+/* evidencias como chips (abren el visor en ese archivo) */
+.ev-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ev-chip{display:inline-flex;align-items:center;gap:5px;max-width:260px;border:1px solid #9CC9C3;background:#E9F4F2;color:#0F5E57;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.ev-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-chip:hover{background:#D5ECE8}
+.cb-ev{grid-column:3;margin-top:2px}

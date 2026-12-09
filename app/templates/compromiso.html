@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_ui.html" import icon, ai_badge, estado_comp, avance with context %}{% import "_historial.html" as hist with context %}
+{% extends "base.html" %}{% from "_ui.html" import icon, ai_badge, estado_comp, avance with context %}{% import "_historial.html" as hist with context %}{% import "_visor_evidencias.html" as visor with context %}
 {% block title %}CMP-{{ '%04d' % c.id }}{% endblock %}
 {% block content %}
 <div class="top">
@@ -102,7 +102,10 @@
     {% if d.comentarios_previos or d.aclaraciones %}<details class="ev-hist"><summary class="small">Aclaraciones y comentarios anteriores ({{ (d.aclaraciones or [])|length }})</summary>
       {% for a in (d.aclaraciones or [])|reverse %}<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)">{% if a.pregunta %}<span class="muted">{{ guardia }}: {{ a.pregunta }}</span><br>{% endif %}<b>{{ a.por_nombre }}</b> · {{ a.en[:16]|replace('T', ' ') }} UTC — {{ a.texto }}</div>{% endfor %}
       {% for x in (d.comentarios_previos or [])|reverse %}<div class="small muted" style="padding:6px 0;border-bottom:1px solid var(--line)">Comentario anterior (hasta {{ x.hasta[:10] }}): {{ x.texto }}</div>{% endfor %}</details>{% endif %}
-    {% for ev in c.evidencias %}<div class="evi"><div class="col" style="gap:2px;min-width:0"><a href="/evidencias/{{ ev.id }}">{{ icon('clip', 14) }} {{ ev.nombre }}</a>
+    {% set ev_info = {"folio": "CMP-%04d" % c.id, "texto": c.texto, "url": "/compromisos/%d" % c.id,
+                 "responsable": c.responsable.nombre if c.responsable else "", "limite": c.fecha_limite.strftime("%d/%m/%Y"),
+                 "notas": c.notas|selectattr("texto")|map("nota_json")|list} | tojson %}{% set ev_arch = c.evidencias|map("evid_json")|list|tojson %}
+    {% for ev in c.evidencias %}<div class="evi"><div class="col" style="gap:2px;min-width:0">{% if (ev.tipo or '') in ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf') %}<a href="/evidencias/{{ ev.id }}?ver=1" data-visor data-inicio="{{ ev.id }}" data-evid='{{ ev_info }}' data-arch='{{ ev_arch }}' title="Ver aquí mismo">{{ icon('clip', 14) }} {{ ev.nombre }}</a>{% else %}<a href="/evidencias/{{ ev.id }}">{{ icon('clip', 14) }} {{ ev.nombre }}</a>{% endif %}
         <span class="small muted">{{ tamano(ev.bytes) }} · {{ ev.autor.nombre }} · {{ hora_local(ev.creado) }}</span></div>
       {% if puede and c.estado in ('abierto', 'cumplido') and (u.es_direccion or ev.subido_por == u.id or c.responsable_id == u.id) %}
       <details class="ev-ret"><summary class="btn sm ghost" title="Retirar esta evidencia (queda en el historial)">{{ icon('x', 14) }}Retirar</summary>
@@ -210,4 +213,5 @@
   </div>
 </form></div>
 {% endif %}
+{{ visor.dialogo() }}
 {% endblock %}

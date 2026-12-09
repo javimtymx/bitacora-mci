@@ -1,4 +1,4 @@
-{% from "_ui.html" import icon with context %}{% from "_tablero_graficas.html" import cabra_resumen, cabra_tabla with context %}{% for x in cons.graf.mcis %}
+{% from "_ui.html" import icon with context %}{% from "_tablero_graficas.html" import cabra_resumen, cabra_tabla with context %}{% import "_visor_evidencias.html" as visor with context %}{% for x in cons.graf.mcis %}
 <div class="overlay" id="cb-ej-{{ x.mci.id }}"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="cbt-{{ x.mci.id }}" style="max-width:920px">
   <div class="mh"><div class="col" style="gap:2px"><span class="muted small">{{ x.mci.nombre }} · semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }}</span><h2 id="cbt-{{ x.mci.id }}">Compromisos ejecutados por mes</h2></div>
     <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
@@ -13,7 +13,7 @@
             {% for c in r.lista %}<div class="cb-it"><span class="tag {{ 'g' if c.estado == 'cumplido' else 'r' }}">{{ 'Cumplido' if c.estado == 'cumplido' else 'No cumplido' }}</span>
               <a class="lnk small" href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">CMP-{{ '%04d' % c.id }}</a>
               <span class="small">{{ c.texto }}</span>
-              <span class="small muted">{{ c.responsable.nombre }} · S{{ num_semana(c.semana) }} · vencía {{ fmt_dia(c.fecha_limite) }}</span></div>{% endfor %}
+              <span class="small muted">{{ c.responsable.nombre }} · S{{ num_semana(c.semana) }} · vencía {{ fmt_dia(c.fecha_limite) }}</span>{% if c.evidencias %}<span class="cb-ev">{{ visor.chips_evidencias(c) }}</span>{% endif %}</div>{% endfor %}
           </details>{% endif %}</td>
         <td class="num">{% if r.logrado is not none %}<b>{{ valor(r.logrado, '', 0) }}</b>{% if r.meta is not none %} <span class="muted">de {{ valor(r.meta, r.v.unidad if r.v else '', 0) }}</span>{% endif %}<div class="small muted">{{ r.semanas }} semana{{ 's' if r.semanas != 1 }} del periodo</div>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num"><b style="color:var(--g-fg)">{{ r.cumplidos }}</b></td><td class="num"><b style="color:{{ 'var(--r-fg)' if r.no_cumplidos else 'inherit' }}">{{ r.no_cumplidos }}</b></td></tr>
@@ -52,7 +52,7 @@
       {% for c in r.lista %}<div class="cb-it"><span class="tag {{ 'g' if c.estado == 'cumplido' else 'r' }}">{{ 'Cumplido' if c.estado == 'cumplido' else 'No cumplido' }}</span>
         <a class="lnk small" href="/compromisos/{{ c.id }}" data-pantalla="CMP-{{ '%04d' % c.id }}">CMP-{{ '%04d' % c.id }}</a>
         <span class="small">{{ c.texto }}</span>
-        <span class="small muted">{{ c.responsable.nombre }} · S{{ num_semana(c.semana) }} · vencía {{ fmt_dia(c.fecha_limite) }}</span></div>
+        <span class="small muted">{{ c.responsable.nombre }} · S{{ num_semana(c.semana) }} · vencía {{ fmt_dia(c.fecha_limite) }}</span>{% if c.evidencias %}<span class="cb-ev">{{ visor.chips_evidencias(c) }}</span>{% endif %}</div>
       {% else %}<p class="small muted" style="margin:6px 0 0">Sin compromisos cerrados este mes.</p>{% endfor %}
     </section>
     {% else %}<p class="small muted">Sin compromisos en el periodo.</p>{% endfor %}

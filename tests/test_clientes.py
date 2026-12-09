@@ -60,6 +60,7 @@ def test_retirar_evidencia_conserva_historial_y_vuelve_a_verificar(admin, db, fa
     ev = c.evidencias[0]
     html = admin.get(f"/compromisos/{c.id}").text
     assert f"/evidencias/{ev.id}/retirar" in html and "Retirar" in html
+    assert f'data-inicio="{ev.id}"' in html and 'id="rp-visor"' in html  # la imagen se abre en el visor, sin otra ventana
     # sin motivo no se retira
     admin.post(f"/evidencias/{ev.id}/retirar", data={"motivo": ""})
     db.expire_all()
