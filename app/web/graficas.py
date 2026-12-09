@@ -255,14 +255,13 @@ def cabra(serie, grande: bool = True) -> Markup:
     x0, x1, y0, y1 = 46, W - 34, 18, H - 30
     X = (lambda i: x0 + i * (x1 - x0) / (n - 1)) if n > 1 else (lambda i: (x0 + x1) / 2)
     vals = [v for v in metas + reales if v is not None]
-    if serie.modo == "acumulado":
-        lo, hi = 0.0, max(vals or [1]) * 1.12 or 1
-    else:
-        lo, hi = (min(vals), max(vals)) if vals else (0, 1)
-        pad = (hi - lo) * 0.25 or (abs(hi) * 0.1 or 1)
-        lo, hi = lo - pad, hi + pad
+    # el eje siempre arranca en 0 (también en nivel) para que la distancia a la meta se vea en su proporción real
+    lo = min(0.0, min(vals or [0]))
+    hi = max(vals or [1]) * 1.12 or 1
+    if (serie.unidad or "").strip().startswith("%") and max(vals or [0]) <= 100:
+        hi = min(hi, 105)  # un porcentaje llega a 100: un poco de aire arriba para la marca de la meta
     # eje con marcas redondas (1, 2 o 5 × 10ⁿ); en acumulado siempre enteras
-    lo, hi, paso = _escala(lo, hi, enteros=serie.modo == "acumulado")
+    lo, hi, paso = _escala(lo, hi, enteros=serie.modo == "acumulado", marcas=6)
     pct = (serie.unidad or "").strip().startswith("%")
     miles = max(abs(lo), abs(hi)) >= 1000  # el eje en «k» o «M» cuando las cifras son grandes
     Y = lambda v: y1 - (v - lo) / (hi - lo) * (y1 - y0)
@@ -327,8 +326,11 @@ def cabra(serie, grande: bool = True) -> Markup:
         s.append(f'<text x="{X(ir) + 6:.1f}" y="{Y(reales[ir]) + tam * .35:.1f}" font-size="{tam}">'
                  f'🚶<title>Real (persona)</title></text>')
         # el valor actual, encima del último punto real (con halo blanco para que se lea sobre las líneas)
-        txt = corto(reales[ir], serie.dec) + ("%" if pct else "")
+        txt = corto(reales[ir], max(serie.dec, 2)) + ("%" if pct else "")
         ya = Y(reales[ir]) - (12 if grande else 10)
+        mt = metas[ir] if ir < len(metas) else None
+        if mt is not None and abs(Y(mt) - ya) < 14 and Y(mt) < Y(reales[ir]):
+            ya = Y(reales[ir]) + (22 if grande else 18)  # la meta pasa justo encima: la cifra va abajo del punto
         if ya < y0 + 4:
             ya = Y(reales[ir]) + (22 if grande else 18)
         s.append(f'<text x="{X(ir):.1f}" y="{ya:.1f}" text-anchor="{"end" if ir == n - 1 else "middle"}" '
