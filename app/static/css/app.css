@@ -1186,3 +1186,5 @@ span.pm-acu,span.pm-sem{display:none}html:not([data-palmodo="acu"]) span.pm-sem,
 .ev-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-chip:hover{background:#D5ECE8}
 .cb-ev{grid-column:3;margin-top:2px}
+/* una sola palanca: centrada y un poco más ancha */
+.cb-grid.solo{grid-template-columns:minmax(0,620px);justify-content:center}

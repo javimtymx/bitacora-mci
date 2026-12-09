@@ -30,7 +30,7 @@
     {{ cabra_tabla(x.serie) }}
     {% if x.svgs %}<div class="row between" style="margin:14px 0 6px;gap:10px;flex-wrap:wrap"><div class="cap" style="margin:0">Palancas (medidas predictivas) · clic en una para verla en grande</div>
       <div class="pm-switch" role="group" aria-label="Cómo ver las palancas"><button type="button" data-pm="sem">Por semana</button><button type="button" data-pm="acu">Acumulado</button></div></div>
-    <div class="cb-grid">{% for sp, svg, k, ss, svg_s in x.svgs %}
+    <div class="cb-grid{{ ' solo' if x.svgs|length == 1 }}">{% for sp, svg, k, ss, svg_s in x.svgs %}
       <div class="cb-pal" role="button" tabindex="0" data-open="cb-palm" data-fill-cb-pal-i="{{ k }}" title="Ver en grande con sus compromisos por mes"><b class="small">{{ sp.titulo }}</b>
         {% if ss %}<div class="pm-sem"><div class="cb-res-w">{{ cabra_resumen(ss) }}</div>{{ svg_s }}</div><div class="pm-acu"><div class="cb-res-w">{{ cabra_resumen(sp) }}</div>{{ svg }}</div>
         {% else %}<div class="cb-res-w">{{ cabra_resumen(sp) }}</div>{{ svg }}{% endif %}</div>{% endfor %}</div>
