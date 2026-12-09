@@ -255,6 +255,9 @@ def cabra(serie, grande: bool = True) -> Markup:
     x0, x1, y0, y1 = 46, W - 34, 18, H - 30
     X = (lambda i: x0 + i * (x1 - x0) / (n - 1)) if n > 1 else (lambda i: (x0 + x1) / 2)
     vals = [v for v in metas + reales if v is not None]
+    final = getattr(serie, "meta_final", None)
+    if final is not None:
+        vals.append(final)  # el eje alcanza la meta final aunque falte mucho para llegar
     # el eje siempre arranca en 0 (también en nivel) para que la distancia a la meta se vea en su proporción real
     lo = min(0.0, min(vals or [0]))
     hi = max(vals or [1]) * 1.12 or 1
@@ -307,6 +310,12 @@ def cabra(serie, grande: bool = True) -> Markup:
         d = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
         return f'<polyline points="{d}" fill="none" {estilo}/>'
 
+    if final is not None:  # meta final (con fecha): línea de referencia arriba, con su etiqueta
+        yf = Y(final)
+        s.append(f'<line x1="{x0}" x2="{x1}" y1="{yf:.1f}" y2="{yf:.1f}" stroke="#C9A227" stroke-width="1.5" stroke-dasharray="8 5"/>')
+        s.append(f'<text x="{x1:.1f}" y="{yf - 6:.1f}" text-anchor="end" font-size="{fs}" font-weight="700" fill="#8A6D0B" '
+                 f'stroke="#fff" stroke-width="3" paint-order="stroke">{escape(serie.meta_final_txt)}: '
+                 f'{corto(final, max(serie.dec, 2))}{"%" if pct else ""}</text>')
     s.append(tramo(metas, f'stroke="#8C959E" stroke-width="2" stroke-dasharray="3 4"'))
     s.append(tramo(reales, f'stroke="{TEAL}" stroke-width="2.5"'))
     for i, v in enumerate(metas):

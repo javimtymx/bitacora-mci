@@ -38,6 +38,8 @@ class SerieCabra:
     nota: str = ""
     pred_id: int | None = None
     periodo: str = "semana"  # semana (claves 2026-W48) | mes (claves 2026-11)
+    meta_final: float | None = None  # meta con fecha (avance desde una línea base): a dónde se llega
+    meta_final_txt: str = ""
 
     @property
     def hay_datos(self) -> bool:
@@ -126,6 +128,13 @@ def serie_predictiva(p, fila, sems: list[str], por_semana: bool = False) -> Seri
                       meta=meta, real=real, capturado=cap, sentido=sentido, pred_id=p.id)
 
 
+def pvs_num(v) -> str:
+    if v is None:
+        return "—"
+    t = f"{float(v):,.2f}".rstrip("0").rstrip(".")
+    return t
+
+
 MESES_MCI = 6  # la MCI se captura por mes: su gráfica va mes a mes, los últimos 6 meses del seguimiento
 
 
@@ -156,6 +165,9 @@ def serie_mci(db: Session, m: Mci, meses: list[str] | None = None) -> SerieCabra
             meta.append(indicadores.objetivo(vig, dia) if vig and (not con_fecha or vig.vigente_desde <= dia) else None)
             real.append(meds.get(ms))
         nota = "Nivel: el valor capturado de cada mes contra la meta actual (no se suma)."
+        if con_fecha and vig.fecha_meta:
+            nota = (f"Avance hacia la meta: de {pvs_num(vig.linea_base)} el {vig.vigente_desde:%d/%m/%Y} a {pvs_num(vig.meta)} el "
+                    f"{vig.fecha_meta:%d/%m/%Y}. La línea punteada es lo esperado a cada mes; la línea de arriba, la meta final.")
     else:
         mm = float(vig.meta) if vig and vig.meta is not None else None  # meta actual, sin el histórico
         ult = max((i for i, ms in enumerate(meses) if ms in meds), default=-1)
@@ -166,8 +178,11 @@ def serie_mci(db: Session, m: Mci, meses: list[str] | None = None) -> SerieCabra
             meta.append(am if mm is not None else None)
             real.append(ar if i <= ult else None)
         nota = "Acumulado con la meta actual: la meta y el real de cada mes se van sumando desde el inicio del periodo."
+    final = float(vig.meta) if vig and vig.meta is not None and vig.tipo_meta == "acumulado" and vig.fecha_meta else None
     return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec if nivel else 0,
-                      sems=list(meses), meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota, periodo="mes")
+                      sems=list(meses), meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota, periodo="mes",
+                      meta_final=final if nivel else None,
+                      meta_final_txt=f"Meta {vig.fecha_meta:%m/%Y}" if final is not None and nivel else "")
 
 
 @dataclass
