@@ -1,6 +1,6 @@
 {% from "_ui.html" import icon with context %}{# Pestaña Gráfica del tablero: por MCI la marca OneCore (meta) contra la persona (real) y, debajo, sus palancas. #}
 {% macro cabra_resumen(sp) -%}{% set r, m = sp.ultimo %}
-  {% if r is not none and m is not none %}<span class="tag {{ 'g' if sp.ganando else 'r' }}">{{ 'Va arriba de la meta' if sp.ganando else 'Va debajo de la meta' }}: {{ valor(r, '', sp.dec) }} de {{ valor(m, sp.unidad, sp.dec) }}</span>
+  {% if r is not none and m is not none %}<span class="tag {{ 'g' if sp.ganando else 'r' }}">{{ 'Va arriba de la meta' if sp.ganando else 'Va debajo de la meta' }}: {{ valor(r, '', sp.dec) }} de {{ valor(m, sp.unidad, sp.dec) }}{% if sp.modo == 'acumulado' %} · sumado {{ sp.rango }}{% endif %}</span>
   {% elif r is not none %}<span class="tag n">Real {{ valor(r, sp.unidad, sp.dec) }} · sin meta</span>
   {% else %}<span class="tag n">Sin capturas en el periodo</span>{% endif %}
 {%- endmacro %}

@@ -55,6 +55,16 @@ class SerieCabra:
         return out
 
     @property
+    def rango(self) -> str:
+        """Del inicio del periodo a la última captura: «S46 a S49» o «Jul a Nov», para leer bien un acumulado."""
+        ir = max((i for i, v in enumerate(self.real) if v is not None), default=len(self.sems) - 1)
+        if not self.sems:
+            return ""
+        a, b = self.sems[0], self.sems[ir]
+        f = (lambda x: indicadores.nombre_mes(x, anio=False)[:3]) if self.periodo == "mes" else (lambda x: f"S{int(x.split('-W')[1])}")
+        return f(a) if a == b else f"{f(a)} a {f(b)}"
+
+    @property
     def ultimo(self) -> tuple[float | None, float | None]:
         """(real, meta) en la última semana con real."""
         for r, m in zip(reversed(self.real), reversed(self.meta)):
