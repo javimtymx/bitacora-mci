@@ -245,3 +245,24 @@ def test_permisos_y_pantallas(admin, manuel, db):
         assert manuel.get(url).status_code == 200, url
     assert admin.get("/proyectos-config").status_code == 200
     assert db.scalar(select(ChecklistPunto.id).limit(1))  # plantilla inicial
+
+
+def test_editar_titulo_del_proyecto_queda_en_historial(admin, db):
+    u = _u(db, "jmartinez@onecore.mx")
+    p = pj.crear(db, u, "S1.1 Login Federado GRUMA")
+    db.commit()
+    html = admin.get(f"/proyectos/{p.id}").text
+    assert 'data-open="pj-ren"' in html and f'action="/proyectos/{p.id}/nombre"' in html
+    r = admin.post(f"/proyectos/{p.id}/nombre", data={"nombre": "  S1.1 Login Federado   GRUMA & MERCEDES ", "motivo": "se sumó Mercedes"},
+                   follow_redirects=False)
+    assert r.status_code == 303
+    db.refresh(p)
+    assert p.nombre == "S1.1 Login Federado GRUMA & MERCEDES"
+    from sqlalchemy import select
+    from app.models import ProyectoEvento
+    ev = db.scalars(select(ProyectoEvento).where(ProyectoEvento.proyecto_id == p.id, ProyectoEvento.tipo == "nombre")).all()[-1]
+    assert ev.de == "S1.1 Login Federado GRUMA" and ev.a == p.nombre and ev.motivo == "se sumó Mercedes"
+    assert "cambió el título" in admin.get(f"/proyectos/{p.id}").text
+    admin.post(f"/proyectos/{p.id}/nombre", data={"nombre": "ab"})  # muy corto: no cambia
+    db.refresh(p)
+    assert p.nombre == "S1.1 Login Federado GRUMA & MERCEDES"

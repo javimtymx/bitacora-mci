@@ -4,7 +4,7 @@
 {% set NOM = {'desarrollo':'Desarrollo','qa':'QA','vobo':'VoBo de Operaciones','implementacion':'Implementación','implementada':'Implementada'} %}
 <div class="top">
   <div class="col" style="gap:4px"><span class="muted small"><a href="/proyectos">Proyectos</a> · PR-{{ p.id }}{% if p.ticket_origen_id %} · origen <a href="/tickets/{{ p.ticket_origen_id }}">ONE-{{ p.ticket_origen_id }}</a>{% endif %}</span>
-    <h1>{{ p.nombre }}</h1>
+    <h1>{{ p.nombre }}{% if puede %}<button type="button" class="cat-ren" data-open="pj-ren" title="Editar el título" aria-label="Editar el título del proyecto">{{ icon('edit', 16) }}</button>{% endif %}</h1>
     <span class="row small" style="gap:10px">{{ avatar(p.responsable, 26) }}<span>{{ p.responsable.nombre if p.responsable else 'Sin responsable' }}</span>
       <span class="muted">{{ p.fecha_inicio.strftime('%d/%m/%Y') if p.fecha_inicio else '—' }} → {{ p.fecha_objetivo.strftime('%d/%m/%Y') if p.fecha_objetivo else 'sin fecha objetivo' }}</span>
       <span class="pj-sal {{ salud.clave }}">{{ salud.texto }}</span></span></div>
@@ -196,7 +196,7 @@
 {# ------------------------------------------------ historial #}
 <section class="card pad" id="historial"><h2>Historial</h2>
   <ul class="pj-hist">{% for ev in eventos %}<li><span class="small muted">{{ hora_local(ev.en) }}</span> <b>{{ ev.autor.nombre if ev.autor else 'Sistema' }}</b> ·
-    {% if ev.tipo == 'avance' %}avanzó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'regreso' %}regresó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'fecha' %}cambió fechas {{ ev.de.replace('|', ' → ') }} a <b>{{ ev.a.replace('|', ' → ') }}</b>{% else %}{{ ev.tipo }}{{ ' ' ~ ev.a if ev.a }}{% endif %}{% if ev.motivo %}: {{ ev.motivo }}{% endif %}</li>
+    {% if ev.tipo == 'avance' %}avanzó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'regreso' %}regresó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'nombre' %}cambió el título «{{ ev.de }}» a <b>«{{ ev.a }}»</b>{% elif ev.tipo == 'fecha' %}cambió fechas {{ ev.de.replace('|', ' → ') }} a <b>{{ ev.a.replace('|', ' → ') }}</b>{% else %}{{ ev.tipo }}{{ ' ' ~ ev.a if ev.a }}{% endif %}{% if ev.motivo %}: {{ ev.motivo }}{% endif %}</li>
   {% else %}<li class="muted">Sin movimientos.</li>{% endfor %}</ul>
 </section>
 {% endblock %}
@@ -210,6 +210,13 @@
     <p class="small muted" style="margin:0">Los puntos del checklist desde esa etapa se vuelven a pedir; los completados quedan en el historial.</p></div>
   <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Regresar</button></div></form></div>
 {% endif %}
+{% if puede %}<div class="overlay" id="pj-ren"><form class="modal" method="post" action="/proyectos/{{ p.id }}/nombre" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="t-ren">
+  <div class="mh"><h2 id="t-ren">Editar el título del proyecto</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <div class="field"><label for="pj-ren-n">Título</label><input class="input" id="pj-ren-n" name="nombre" value="{{ p.nombre }}" required minlength="3" maxlength="200" autofocus></div>
+    <div class="field"><label for="pj-ren-m">Motivo (opcional)</label><input class="input" id="pj-ren-m" name="motivo" maxlength="300" placeholder="Ej. se amplió el alcance a otro cliente"></div>
+    <p class="small muted" style="margin:0">El título anterior queda en el historial del proyecto.</p></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">{{ icon('check', 15) }} Guardar</button></div></form></div>{% endif %}
 {% for x in p.tareas %}{% include "_tarea_modal.html" %}{% endfor %}
 <div class="pj-aviso" id="pj-aviso" role="alert" hidden></div>
 <script src="/static/js/proyectos.js?v=1" defer></script>

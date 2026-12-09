@@ -192,7 +192,11 @@ def datos(pid: int, request: Request, nombre: str = Form(...), objetivo: str = F
         pj.cambiar_fechas(db, u, p, _fecha(fecha_inicio), _fecha(fecha_objetivo), motivo_fecha)
     except pj.ProyectoInvalido as e:
         return _error(request, e, f"/proyectos/{pid}#datos")
-    p.nombre = nombre.strip()[:200] or p.nombre
+    if nombre.strip():
+        try:
+            pj.renombrar(db, u, p, nombre)
+        except pj.ProyectoInvalido as e:
+            return _error(request, e, f"/proyectos/{pid}#datos")
     p.objetivo, p.area_solicitante, p.alcance, p.criterios = objetivo.strip(), area.strip()[:80], alcance.strip(), criterios.strip()
     p.responsable_id = int(responsable_id) if responsable_id.isdigit() else None
     fs = []
@@ -204,6 +208,20 @@ def datos(pid: int, request: Request, nombre: str = Form(...), objetivo: str = F
     db.commit()
     flash(request, "Datos del proyecto guardados.")
     return ir(f"/proyectos/{pid}#datos")
+
+
+@router.post("/proyectos/{pid}/nombre")
+def renombrar(pid: int, request: Request, nombre: str = Form(...), motivo: str = Form(""),
+              db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    _acceso(u)
+    p = _proyecto(db, pid)
+    try:
+        cambio = pj.renombrar(db, u, p, nombre, motivo)
+    except pj.ProyectoInvalido as e:
+        return _error(request, e, f"/proyectos/{pid}")
+    db.commit()
+    flash(request, "Título actualizado; el anterior queda en el historial." if cambio else "El título no cambió.")
+    return ir(f"/proyectos/{pid}")
 
 
 @router.post("/proyectos/{pid}/anexos")

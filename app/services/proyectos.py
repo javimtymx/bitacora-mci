@@ -217,6 +217,20 @@ def _evento(db, p, tipo, u, entrega=None, de="", a="", motivo="", detalle=None):
     p.actualizado = utcnow()
 
 
+def renombrar(db: Session, u: Usuario, p: Proyecto, nombre: str, motivo: str = "") -> bool:
+    """Cambia el título del proyecto; el nombre anterior queda en el historial. Devuelve False si no cambió."""
+    if not puede_editar(u, p):
+        raise ProyectoInvalido("No tienes permiso para editar este proyecto.")
+    nuevo = " ".join((nombre or "").split())[:200]
+    if len(nuevo) < 3:
+        raise ProyectoInvalido("El título debe tener al menos 3 caracteres.")
+    if nuevo == p.nombre:
+        return False
+    _evento(db, p, "nombre", u, de=p.nombre[:200], a=nuevo, motivo=motivo.strip())
+    p.nombre = nuevo
+    return True
+
+
 def avanzar(db: Session, u: Usuario, p: Proyecto) -> str:
     """Pasa a la siguiente etapa si no falta nada. Devuelve la etapa nueva; si falta algo, ProyectoInvalido con la lista."""
     if not puede_editar(u, p):
