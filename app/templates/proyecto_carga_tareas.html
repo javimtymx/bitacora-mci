@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "_ui.html" import icon with context %}
+{% block title %}Carga de tareas · PR-{{ p.id }}{% endblock %}
+{% block content %}
+<div class="top"><div class="col" style="gap:4px">
+  <span class="small muted"><a href="/proyectos">Proyectos</a> · <a href="/proyectos/{{ p.id }}#tareas">PR-{{ p.id }} {{ p.nombre }}</a></span>
+  <h1>La carga no se aplicó</h1>
+  <span class="small muted">{{ archivo }} · {{ r.errores|length }} error(es){% if r.tareas %} · {{ r.tareas|length }} renglón(es) sin problema{% endif %}. No se creó ninguna tarea: corrige y vuelve a subir el archivo.</span></div></div>
+<section class="card pad">
+  <table class="tbl"><thead><tr><th style="width:90px">Renglón</th><th style="width:180px">Columna</th><th>Qué corregir</th></tr></thead><tbody>
+  {% for n, c, m in r.errores %}<tr><td>{{ n if n else '—' }}</td><td><b>{{ c }}</b></td><td>{{ m }}</td></tr>{% endfor %}
+  </tbody></table>
+  <div class="row" style="gap:10px;margin-top:16px;flex-wrap:wrap">
+    <a class="btn ghost" href="/proyectos/{{ p.id }}/tareas/plantilla">{{ icon('download', 15) }} Descargar plantilla actualizada</a>
+    <a class="btn dark" href="/proyectos/{{ p.id }}#tareas">Volver al proyecto</a></div>
+  <p class="small muted" style="margin-top:12px">Si el error es de catálogo (responsable, sprint o entrega), descarga la plantilla de nuevo: siempre trae los valores vigentes de este proyecto.</p>
+</section>
+{% endblock %}

@@ -266,3 +266,51 @@ def test_editar_titulo_del_proyecto_queda_en_historial(admin, db):
     admin.post(f"/proyectos/{p.id}/nombre", data={"nombre": "ab"})  # muy corto: no cambia
     db.refresh(p)
     assert p.nombre == "S1.1 Login Federado GRUMA & MERCEDES"
+
+
+def test_carga_de_tareas_desde_excel_con_plantilla_y_catalogos(admin, db):
+    import io
+    from openpyxl import load_workbook
+    u = _u(db, "jmartinez@onecore.mx")
+    ing = _u(db, "fgarcia@onecore.mx") if db.scalar(select(Usuario).where(Usuario.email == "fgarcia@onecore.mx")) else u
+    ing.es_ingeniero = True
+    p = pj.crear(db, u, "Portal de clientes")
+    db.add(Sprint(proyecto_id=p.id, nombre="Sprint 1: Único", inicio=hoy(), fin=hoy() + timedelta(days=14), estado="activo"))
+    db.add(Tarea(proyecto_id=p.id, titulo="Pruebas", estado="hecho", creado_por=u.id, descripcion="", bloqueo=""))
+    db.commit()
+    db.refresh(p)
+    r = admin.get(f"/proyectos/{p.id}/tareas/plantilla")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats")
+    wb = load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Cómo llenar", "Tareas", "Catálogos"]
+    ws = wb["Tareas"]
+    assert ws["A1"].value == "Título *" and ws.data_validations.dataValidation  # listas desplegables
+    assert ing.email in [c.value for c in wb["Catálogos"]["A"]]
+
+    def subir(filas):
+        for i, f in enumerate(filas, 2):
+            for j, v in enumerate(f, 1):
+                ws.cell(row=i, column=j, value=v)
+        b = io.BytesIO()
+        wb.save(b)
+        return admin.post(f"/proyectos/{p.id}/tareas/excel", files={"archivo": ("t.xlsx", b.getvalue())}, follow_redirects=False)
+
+    # con errores: no se crea nada y se explica qué corregir
+    r = subir([["Diseñar pantallas", "", ing.email, "Sprint 1: Único", "", "Por hacer", date(2026, 12, 20), 6],
+               ["Pruebas", "", "nadie@x.com", "Sprint 9", "", "Terminado", "mañana", "mucho"]])
+    assert r.status_code == 200 and "La carga no se aplicó" in r.text
+    for txt in ("Ya existe una tarea", "no está en el catálogo", "no es un sprint abierto", "no es un estado válido",
+                "no es una fecha", "debe ser un número"):
+        assert txt in r.text, txt
+    db.refresh(p)
+    assert len(p.tareas) == 1
+    # corregido: se cargan todas
+    r = subir([["Diseñar pantallas", "Login y tablero", ing.email, "Sprint 1: Único", "", "Por hacer", date(2026, 12, 20), 6],
+               ["Integrar API", "", ing.nombre, "", "", "", "21/12/2026", "2,5"]])
+    assert r.status_code == 303
+    db.refresh(p)
+    nuevas = {t.titulo: t for t in p.tareas}
+    assert set(nuevas) == {"Pruebas", "Diseñar pantallas", "Integrar API"}
+    t = nuevas["Diseñar pantallas"]
+    assert t.estado == "por_hacer" and t.asignado_id == ing.id and t.sprint.nombre == "Sprint 1: Único" and float(t.horas) == 6
+    assert nuevas["Integrar API"].fecha_entrega == date(2026, 12, 21) and float(nuevas["Integrar API"].horas) == 2.5

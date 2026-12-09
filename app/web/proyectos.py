@@ -446,6 +446,36 @@ def nueva_tarea(pid: int, request: Request, titulo: str = Form(...), asignado_id
     return ir(_volver(request, f"/proyectos/{pid}#tareas"))
 
 
+@router.get("/proyectos/{pid}/tareas/plantilla")
+def plantilla_tareas(pid: int, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    _acceso(u)
+    p = _proyecto(db, pid)
+    from ..services import tareas_excel as tx
+    return Response(tx.plantilla(db, p), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="plantilla_tareas_PR-{p.id}.xlsx"'})
+
+
+@router.post("/proyectos/{pid}/tareas/excel")
+async def cargar_tareas(pid: int, request: Request, archivo: UploadFile, db: Session = Depends(get_db),
+                        u: Usuario = Depends(usuario_actual)):
+    _acceso(u)
+    p = _proyecto(db, pid)
+    if not pj.puede_editar(u, p):
+        raise HTTPException(403)
+    from ..services import tareas_excel as tx
+    contenido = await archivo.read(5 * 1024 * 1024 + 1)
+    if len(contenido) > 5 * 1024 * 1024:
+        r = tx.Resultado(errores=[(0, "Archivo", "El archivo pesa más de 5 MB.")])
+    else:
+        r = tx.validar(db, p, contenido)
+    if r.ok:
+        n = tx.importar(db, u, p, r)
+        db.commit()
+        flash(request, f"Se cargaron {n} tarea(s) desde Excel.")
+        return ir(f"/proyectos/{pid}#tareas")
+    return render(request, "proyecto_carga_tareas.html", u, "proyectos", p=p, r=r, archivo=archivo.filename or "")
+
+
 @router.post("/proyectos-tarea/{tid}")
 def editar_tarea(tid: int, request: Request, titulo: str = Form(...), descripcion: str = Form(""), asignado_id: str = Form(""),
                  sprint_id: str = Form(""), entrega_id: str = Form(""), fecha_entrega: str = Form(""), horas: str = Form(""),

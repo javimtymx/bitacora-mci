@@ -106,7 +106,10 @@
     <select class="input" name="asignado_id" aria-label="Responsable"><option value="">Sin asignar</option>{% for g in ingenieros or gente %}<option value="{{ g.id }}">{{ g.nombre }}</option>{% endfor %}</select>
     <select class="input" name="sprint_id" aria-label="Sprint"><option value="">Sin sprint</option>{% for s in p.sprints if s.estado != 'cerrado' %}<option value="{{ s.id }}" {{ 'selected' if sprint_act and s.id == sprint_act.id }}>{{ s.nombre }}</option>{% endfor %}</select>
     <input class="input" type="date" name="fecha_entrega" aria-label="Fecha de entrega"><input class="input" name="horas" placeholder="Horas" style="width:80px">
-    <button class="btn sm dark">{{ icon('plus', 14) }}Agregar</button></form>{% endif %}
+    <button class="btn sm dark">{{ icon('plus', 14) }}Agregar</button></form>
+  <div class="row" style="gap:8px;margin:-4px 0 12px;flex-wrap:wrap"><span class="small muted">¿Muchas tareas?</span>
+    <a class="btn sm ghost" href="/proyectos/{{ p.id }}/tareas/plantilla">{{ icon('download', 14) }} Descargar plantilla de Excel</a>
+    <button class="btn sm ghost" type="button" data-open="pj-carga">{{ icon('upload', 14) }} Cargar Excel</button></div>{% endif %}
   <div class="kan pj-tkan" id="pj-tareas">
   {% for k, t, lista in columnas %}<div class="kcolum" data-estado="{{ k }}"><h3><span>{{ t }}</span><span class="muted">{{ lista|length }}</span></h3>
     {% for x in lista %}{% include "_tarea_card.html" %}{% endfor %}</div>{% endfor %}
@@ -210,7 +213,16 @@
     <p class="small muted" style="margin:0">Los puntos del checklist desde esa etapa se vuelven a pedir; los completados quedan en el historial.</p></div>
   <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Regresar</button></div></form></div>
 {% endif %}
-{% if puede %}<div class="overlay" id="pj-ren"><form class="modal" method="post" action="/proyectos/{{ p.id }}/nombre" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="t-ren">
+{% if puede %}<div class="overlay" id="pj-carga"><form class="modal" method="post" action="/proyectos/{{ p.id }}/tareas/excel" enctype="multipart/form-data" style="max-width:600px" role="dialog" aria-modal="true" aria-labelledby="t-carga">
+  <div class="mh"><h2 id="t-carga">Cargar tareas desde Excel</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <ol class="small" style="margin:0 0 12px 18px;line-height:1.6">
+      <li><a href="/proyectos/{{ p.id }}/tareas/plantilla">Descarga la plantilla</a>: trae los responsables, sprints abiertos, entregas y estados de este proyecto como listas.</li>
+      <li>Captura una tarea por renglón en la hoja «Tareas» (solo el título es obligatorio).</li>
+      <li>Súbela aquí. Si algún renglón tiene un error no se crea ninguna tarea y te digo qué corregir.</li></ol>
+    <div class="field"><label for="pj-carga-a">Archivo (.xlsx)</label><input class="input" id="pj-carga-a" type="file" name="archivo" accept=".xlsx" required></div></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">{{ icon('upload', 15) }} Validar y cargar</button></div></form></div>
+<div class="overlay" id="pj-ren"><form class="modal" method="post" action="/proyectos/{{ p.id }}/nombre" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="t-ren">
   <div class="mh"><h2 id="t-ren">Editar el título del proyecto</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
   <div class="sec" style="border-top:0">
     <div class="field"><label for="pj-ren-n">Título</label><input class="input" id="pj-ren-n" name="nombre" value="{{ p.nombre }}" required minlength="3" maxlength="200" autofocus></div>
