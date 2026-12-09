@@ -97,11 +97,13 @@ def ventana() -> list[str]:
     return indicadores.semanas(SEMANAS, semana_iso(hoy()))
 
 
-def serie_predictiva(p, fila, sems: list[str]) -> SerieCabra:
+def serie_predictiva(p, fila, sems: list[str], por_semana: bool = False) -> SerieCabra:
+    """Meta contra real de la palanca. Acumulado (se suma) salvo porcentajes; con por_semana=True, el valor de cada
+    semana contra la meta semanal, sin sumar."""
     vig = catalogo.version_vigente(p.versiones) if p.versiones else None
     unidad = vig.unidad if vig else ""
     sentido = vig.sentido if vig else "mayor"
-    nivel = _es_nivel(unidad)
+    nivel = por_semana or _es_nivel(unidad)
     # meta actual (versión vigente hoy) en todas las semanas: no se mezclan metas de versiones distintas
     m_act = float(vig.meta_semanal) if vig and vig.meta_semanal is not None else None
     metas = [m_act for _ in fila]
@@ -215,5 +217,6 @@ def tablero(db: Session, mcis: list[Mci], preds) -> dict:
         filas = [(p, v, f) for p, v, f in matriz if p.mci_id == m.id]
         out.append({"mci": m, "serie": serie_mci(db, m),
                     "palancas": [serie_predictiva(p, f, sems) for p, _v, f in filas],
+                    "semanales": [serie_predictiva(p, f, sems, por_semana=True) for p, _v, f in filas],
                     "meses": ejecutados_por_mes(db, m, ps, sems, filas)})
     return {"sems": sems, "mcis": out}

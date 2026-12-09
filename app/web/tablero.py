@@ -109,10 +109,13 @@ def _consolidado_area(db: Session, area: Area, sem: str, sems8: list[str]) -> di
     for x in graf["mcis"]:
         x["svg"] = graficas.cabra(x["serie"])
         x["svgs"] = []
-        for sp in x["palancas"]:
+        for sp, ss in zip(x["palancas"], x["semanales"]):
             meses = [(g.mes, r) for g in x["meses"] for r in g.preds if r["pred"].id == sp.pred_id]
-            x["svgs"].append((sp, graficas.cabra(sp, grande=False), len(graf["slides"])))
-            graf["slides"].append({"mci": x["mci"], "serie": sp, "svg": graficas.cabra(sp), "meses": meses})
+            ss = ss if sp.modo == "acumulado" else None  # un porcentaje ya se ve semana a semana: no hay segunda vista
+            x["svgs"].append((sp, graficas.cabra(sp, grande=False), len(graf["slides"]),
+                              ss, graficas.cabra(ss, grande=False) if ss else None))
+            graf["slides"].append({"mci": x["mci"], "serie": sp, "svg": graficas.cabra(sp), "meses": meses,
+                                   "sem": ss, "svg_sem": graficas.cabra(ss) if ss else None})
     rec_pred = ch.recientes(db, "pred", [p.id for p in preds])
     rec_mci = ch.recientes(db, "mci", [m.id for m in indicadores.mcis_de(db, area.id)])
     return {"rec_pred": rec_pred, "rec_mci": rec_mci, "graf": graf, "tablero": _tablero_tareas(db, area, preds, comps_tt, abiertos, sem), "ayf": [], "matriz": matriz, "grupos": grupos, "comps_sem": comps_sem, "sems8": sems8,

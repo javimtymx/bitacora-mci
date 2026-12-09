@@ -1168,3 +1168,14 @@ a.rm-card:hover{box-shadow:0 2px 10px rgba(5,59,63,.12);border-color:#19B5C6}
 .cb-tabla td:first-child,.cb-tabla th:first-child{text-align:left;position:sticky;left:0;background:#fff}
 .cb-tabla .num{text-align:right}
 .cb-tabla tbody tr:last-child td{border-bottom:0}
+
+/* palancas: vista por semana o acumulada (interruptor en la pestaña Gráfica y en el modal) */
+.pm-acu{display:none}
+html[data-palmodo="acu"] .pm-acu{display:block}html[data-palmodo="acu"] .pm-sem{display:none}
+span.pm-acu,span.pm-sem{display:none}html:not([data-palmodo="acu"]) span.pm-sem,html[data-palmodo="acu"] span.pm-acu{display:inline}
+.pm-switch{display:inline-flex;border:1px solid var(--line,#E3E8EC);border-radius:999px;padding:2px;background:#fff}
+.pm-switch button{border:0;background:none;font:inherit;font-size:12.5px;padding:4px 12px;border-radius:999px;cursor:pointer;color:var(--muted,#6B7680)}
+.pm-switch button.on{background:#0B3B40;color:#fff}
+.cb-res-w{margin:4px 0 2px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.cb-res{white-space:normal;max-width:100%}
+.cb-res-n{font-size:12px}

@@ -261,7 +261,8 @@ def cabra(serie, grande: bool = True) -> Markup:
     if (serie.unidad or "").strip().startswith("%") and max(vals or [0]) <= 100:
         hi = min(hi, 105)  # un porcentaje llega a 100: un poco de aire arriba para la marca de la meta
     # eje con marcas redondas (1, 2 o 5 × 10ⁿ); en acumulado siempre enteras
-    lo, hi, paso = _escala(lo, hi, enteros=serie.modo == "acumulado", marcas=6)
+    enteros = serie.modo == "acumulado" or all(float(v).is_integer() for v in vals)  # conteos y sí/no: marcas enteras
+    lo, hi, paso = _escala(lo, hi, enteros=enteros, marcas=6)
     pct = (serie.unidad or "").strip().startswith("%")
     miles = max(abs(lo), abs(hi)) >= 1000  # el eje en «k» o «M» cuando las cifras son grandes
     Y = lambda v: y1 - (v - lo) / (hi - lo) * (y1 - y0)

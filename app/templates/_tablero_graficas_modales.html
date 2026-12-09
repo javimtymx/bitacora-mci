@@ -34,14 +34,15 @@
       <span class="small muted" id="cbp-n" style="min-width:54px;text-align:center"></span>
       <button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div></div>
   {% for sl in cons.graf.slides %}{% set sp = sl.serie %}
-  <div class="sec cbp-sl" data-sl="{{ loop.index0 }}" data-titulo="{{ sp.titulo }}" data-sub="{{ sl.mci.nombre }} · palanca · {{ 'acumulado' if sp.modo == 'acumulado' else 'nivel' }}" style="border-top:0;gap:14px" hidden>
-    <div class="row between" style="gap:10px;flex-wrap:wrap">{{ cabra_resumen(sp) }}
+  <div class="sec cbp-sl" data-sl="{{ loop.index0 }}" data-titulo="{{ sp.titulo }}" data-sub="{{ sl.mci.nombre }} · palanca" style="border-top:0;gap:14px" hidden>
+    <div class="row between" style="gap:10px;flex-wrap:wrap"><div class="row" style="gap:10px;flex-wrap:wrap">{% if sl.sem %}<span class="pm-sem">{{ cabra_resumen(sl.sem) }}</span><span class="pm-acu">{{ cabra_resumen(sp) }}</span>{% else %}{{ cabra_resumen(sp) }}{% endif %}
+        {% if sl.sem %}<div class="pm-switch" role="group" aria-label="Cómo ver la palanca"><button type="button" data-pm="sem">Por semana</button><button type="button" data-pm="acu">Acumulado</button></div>{% endif %}</div>
       <span class="row small muted" style="gap:14px"><span class="cb-ley">{{ cons.graf.logo }} Meta</span><span class="cb-ley"><span class="cb-real"></span>🚶 Real</span><span class="cb-ley"><span class="cb-hueco"></span>sin captura</span></span></div>
     <div class="cbp-stage">
       <button class="cbp-flecha" type="button" data-cbp="-1" aria-label="Palanca anterior">‹</button>
-      <div class="cb-graf">{{ sl.svg }}</div>
+      <div class="cb-graf">{% if sl.sem %}<div class="pm-sem">{{ sl.svg_sem }}</div><div class="pm-acu">{{ sl.svg }}</div>{% else %}{{ sl.svg }}{% endif %}</div>
       <button class="cbp-flecha" type="button" data-cbp="1" aria-label="Palanca siguiente">›</button></div>
-    {{ cabra_tabla(sp) }}
+    {% if sl.sem %}<div class="pm-sem">{{ cabra_tabla(sl.sem) }}</div><div class="pm-acu">{{ cabra_tabla(sp) }}</div>{% else %}{{ cabra_tabla(sp) }}{% endif %}
     <h3 style="margin:4px 0 0">Compromisos por mes</h3>
     {% for mes, r in sl.meses %}
     <section class="cb-mes">
