@@ -178,11 +178,18 @@ def serie_mci(db: Session, m: Mci, meses: list[str] | None = None) -> SerieCabra
             meta.append(am if mm is not None else None)
             real.append(ar if i <= ult else None)
         nota = "Acumulado con la meta actual: la meta y el real de cada mes se van sumando desde el inicio del periodo."
-    final = float(vig.meta) if vig and vig.meta is not None and vig.tipo_meta == "acumulado" and vig.fecha_meta else None
+    # la meta a la vista en todas las MCI: con fecha, a dónde se llega; de nivel, la meta; acumulada, el total del periodo
+    final, txt = None, ""
+    if vig and vig.meta is not None:
+        if nivel and vig.tipo_meta == "acumulado" and vig.fecha_meta:
+            final, txt = float(vig.meta), f"Meta {vig.fecha_meta:%m/%Y}"
+        elif nivel:
+            final, txt = float(vig.meta), "Meta"
+        elif meta and meta[-1] is not None:
+            final, txt = meta[-1], f"Meta acumulada a {indicadores.nombre_mes(meses[-1], anio=False)[:3].lower()}"
     return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec if nivel else 0,
                       sems=list(meses), meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota, periodo="mes",
-                      meta_final=final if nivel else None,
-                      meta_final_txt=f"Meta {vig.fecha_meta:%m/%Y}" if final is not None and nivel else "")
+                      meta_final=final, meta_final_txt=txt)
 
 
 @dataclass
