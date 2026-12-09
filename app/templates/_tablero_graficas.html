@@ -5,14 +5,14 @@
   {% else %}<span class="tag n">Sin capturas en el periodo</span>{% endif %}
 {%- endmacro %}
 {% macro cabra_tabla(sp) -%}{% set pct = (sp.unidad or '').strip().startswith('%') %}
-  <div class="cb-tabla"><table><thead><tr><th>{{ 'Acumulado' if sp.modo == 'acumulado' else 'Semana' }}{% if sp.unidad and not pct %} <span class="muted">({{ sp.unidad }})</span>{% endif %}</th>{% for et in sp.etiquetas %}<th class="num">{{ et }}</th>{% endfor %}</tr></thead><tbody>
+  <div class="cb-tabla"><table><thead><tr><th>{{ 'Acumulado' if sp.modo == 'acumulado' else ('Mes' if sp.periodo == 'mes' else 'Semana') }}{% if sp.unidad and not pct %} <span class="muted">({{ sp.unidad }})</span>{% endif %}</th>{% for et in sp.etiquetas %}<th class="num">{{ et }}</th>{% endfor %}</tr></thead><tbody>
     <tr><td>{{ cons.graf.logo }} Meta</td>{% for v in sp.meta %}<td class="num muted">{{ (v|corto([sp.dec, 2]|max)) ~ ('%' if pct and v is not none else '') }}</td>{% endfor %}</tr>
     <tr><td>🚶 Real</td>{% for v in sp.real %}{% set ok = sp.capturado[loop.index0] %}<td class="num{{ '' if ok else ' muted' }}"{% if v is not none and not ok %} title="Sin captura esa semana"{% endif %}>{% if v is none %}—{% elif ok %}<b>{{ v|corto([sp.dec, 2]|max) }}{{ '%' if pct }}</b>{% else %}{{ v|corto([sp.dec, 2]|max) }}{{ '%' if pct }}{% endif %}</td>{% endfor %}</tr>
   </tbody></table></div>
 {%- endmacro %}
 <div data-vista-panel="graf" hidden>
   <div class="row between small muted" style="gap:14px;margin-top:-4px;flex-wrap:wrap">
-    <span>Semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }} (últimos 2 meses, hasta la semana actual).</span>
+    <span>MCI: por mes (últimos {{ cons.graf.mcis[0].serie.sems|length if cons.graf.mcis else 6 }} meses) · palancas: semanas {{ num_semana(cons.graf.sems[0]) }} a {{ num_semana(cons.graf.sems[-1]) }}.</span>
     <span class="row" style="gap:14px"><span class="cb-ley"><span class="cb-meta"></span>{{ cons.graf.logo }} Meta (objetivo)</span><span class="cb-ley"><span class="cb-real"></span>🚶 Real (cumplimiento)</span><span class="cb-ley"><span class="cb-hueco"></span>sin captura esa semana</span></span>
   </div>
   {% for x in cons.graf.mcis %}

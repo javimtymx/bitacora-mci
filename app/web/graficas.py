@@ -281,7 +281,16 @@ def cabra(serie, grande: bool = True) -> Markup:
             continue  # un porcentaje no pasa de 100: el espacio de arriba queda sin etiqueta
         s.append(f'<text x="{x0 - 6}" y="{ya + 4:.1f}" text-anchor="end" font-size="{fs - 1}" fill="{TEXTO2}">'
                  f'{corto(lo + paso * j, dec_eje) if miles else _num(lo + paso * j, dec_eje)}</text>')
+    por_mes = getattr(serie, "periodo", "semana") == "mes"
     for i, sm in enumerate(sems):
+        if por_mes:
+            if sm == "inicio":
+                et = f"Inicio{'' if not grande else f' · 1/{int(sems[1][5:7])}'}"
+            else:
+                from ..services.indicadores import nombre_mes
+                et = nombre_mes(sm, anio=False)[:3] + ("" if not grande else f" {sm[2:4]}")
+            s.append(f'<text x="{X(i):.1f}" y="{H - 10}" text-anchor="middle" font-size="{fs - 1}" fill="{TEXTO2}">{et}</text>')
+            continue
         if sm == "inicio":
             d = viernes_de(sems[1]) - timedelta(days=4)  # lunes de la primera semana
             et = f"Inicio{'' if not grande else f' · {d.day}/{d.month}'}"

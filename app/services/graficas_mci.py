@@ -37,6 +37,7 @@ class SerieCabra:
     sentido: str = "mayor"
     nota: str = ""
     pred_id: int | None = None
+    periodo: str = "semana"  # semana (claves 2026-W48) | mes (claves 2026-11)
 
     @property
     def hay_datos(self) -> bool:
@@ -45,6 +46,8 @@ class SerieCabra:
     @property
     def etiquetas(self) -> list[str]:
         """«S46 · 13/11» por semana (viernes de la semana), para la tabla bajo la gráfica."""
+        if self.periodo == "mes":
+            return [indicadores.nombre_mes(ms) for ms in self.sems]
         out = []
         for sm in self.sems:
             d = indicadores.viernes_de(sm)
@@ -109,9 +112,18 @@ def serie_predictiva(p, fila, sems: list[str]) -> SerieCabra:
                       meta=meta, real=real, capturado=cap, sentido=sentido, pred_id=p.id)
 
 
-def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
-    actual = semana_iso(hoy())
-    meses = sorted({indicadores.mes_de(s) for s in sems})
+MESES_MCI = 6  # la MCI se captura por mes: su gráfica va mes a mes, los últimos 6 meses del seguimiento
+
+
+def _fin_mes(mes: str) -> date:
+    y, m = int(mes[:4]), int(mes[5:7])
+    return (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1))
+
+
+def serie_mci(db: Session, m: Mci, meses: list[str] | None = None) -> SerieCabra:
+    """Meta contra real de la MCI, un punto por mes (así se captura). Nivel: el valor de cada mes contra la meta.
+    Acumulado: se suman mes a mes, partiendo de 0."""
+    meses = meses or indicadores.meses(MESES_MCI)
     ver_ids = [v.id for v in m.versiones]
     meds = {}
     if ver_ids:
@@ -122,43 +134,26 @@ def serie_mci(db: Session, m: Mci, sems: list[str]) -> SerieCabra:
     sentido = vig.sentido if vig else "mayor"
     dec = indicadores.decimales(m)
     nivel = _es_nivel(unidad, vig.tipo_meta if vig else "nivel", vig.fuente if vig else "captura")
-    meta, real, cap = [], [], []
+    meta, real, cap = [], [], [ms in meds for ms in meses]
     if nivel:
-        for s in sems:
-            dia = indicadores.viernes_de(s)
-            ms = indicadores.mes_de(s)
-            # meta actual en todo el periodo; la de avance con línea base solo existe desde que entró en vigor
-            con_fecha = vig is not None and vig.tipo_meta == "acumulado"
+        con_fecha = vig is not None and vig.tipo_meta == "acumulado"  # meta de avance con línea base: desde que entró en vigor
+        for ms in meses:
+            dia = min(_fin_mes(ms), hoy())
             meta.append(indicadores.objetivo(vig, dia) if vig and (not con_fecha or vig.vigente_desde <= dia) else None)
             real.append(meds.get(ms))
-            cap.append(ms in meds)
-        nota = "Nivel: se compara la meta actual contra el valor de cada mes (no se suma)."
+        nota = "Nivel: el valor capturado de cada mes contra la meta actual (no se suma)."
     else:
+        mm = float(vig.meta) if vig and vig.meta is not None else None  # meta actual, sin el histórico
+        ult = max((i for i, ms in enumerate(meses) if ms in meds), default=-1)
         am, ar = 0.0, 0.0
-        hay_meta = False
-        for i, s in enumerate(sems):
-            ms = indicadores.mes_de(s)
-            mm = float(vig.meta) if vig and vig.meta is not None else None  # meta actual, sin el histórico
-            hay_meta = hay_meta or mm is not None
-            am += (mm or 0.0) / n_viernes(ms)
-            meta.append(am)
-            # el real del mes cae en su última semana dentro del periodo (o en la actual si el mes sigue abierto)
-            ult_mes = i == len(sems) - 1 or indicadores.mes_de(sems[i + 1]) != ms or s == actual
-            if ult_mes and ms in meds:
-                en_ventana = sum(1 for x in sems if indicadores.mes_de(x) == ms)
-                cerrado = s != actual and en_ventana < n_viernes(ms)
-                # mes inicial recortado por la ventana: se toma la parte proporcional, igual que la meta
-                ar += meds[ms] * (en_ventana / n_viernes(ms) if cerrado else 1.0)
-                real.append(ar)
-                cap.append(True)
-            else:
-                real.append(None)
-                cap.append(False)
-        if not hay_meta:
-            meta = [None] * len(sems)
-        nota = "Acumulado con la meta actual: la meta mensual se reparte entre las semanas del mes; el real se suma al cierre de cada mes."
-    return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec if nivel else 0, sems=sems,
-                      meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota)
+        for i, ms in enumerate(meses):
+            am += mm or 0.0
+            ar += meds.get(ms, 0.0)
+            meta.append(am if mm is not None else None)
+            real.append(ar if i <= ult else None)
+        nota = "Acumulado con la meta actual: la meta y el real de cada mes se van sumando desde el inicio del periodo."
+    return SerieCabra(titulo=m.nombre, modo="nivel" if nivel else "acumulado", unidad=unidad, dec=dec if nivel else 0,
+                      sems=list(meses), meta=meta, real=real, capturado=cap, sentido=sentido, nota=nota, periodo="mes")
 
 
 @dataclass
@@ -208,7 +203,7 @@ def tablero(db: Session, mcis: list[Mci], preds) -> dict:
     for m in mcis:
         ps = [p for p in preds if p.mci_id == m.id]
         filas = [(p, v, f) for p, v, f in matriz if p.mci_id == m.id]
-        out.append({"mci": m, "serie": serie_mci(db, m, sems),
+        out.append({"mci": m, "serie": serie_mci(db, m),
                     "palancas": [serie_predictiva(p, f, sems) for p, _v, f in filas],
                     "meses": ejecutados_por_mes(db, m, ps, sems, filas)})
     return {"sems": sems, "mcis": out}
