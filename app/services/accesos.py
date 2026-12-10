@@ -39,7 +39,7 @@ MENUS = (
     Menu("excepciones", "ejecucion", "Excepciones", "Solicitudes y aprobaciones", "/excepciones", "lider", ("/excepciones",)),
     Menu("pm", "ia", "GuardIA OneCore", "Informe, alertas y documentos", "/pm", "lider", ("/pm", "/acciones", "/informes")),
     Menu("voz", "ia", "Voz del cliente", "Sesiones 1:1 y objeciones", "/voz-cliente", "lider",
-         ("/voz-cliente", "/sesiones", "/hallazgos")),
+         ("/voz-cliente", "/hallazgos")),  # «/sesiones» valida en cada ruta: el responsable carga la sesión de SU compromiso
     Menu("clientes-agenda", "clientes", "Agenda de clientes", "Sesiones del mes, asistencia y transcripción", "/clientes/agenda",
          "colaborador", ("/clientes/agenda", "/clientes", "/api/clientes")),
     Menu("clientes-pendientes", "clientes", "Pendientes de clientes", "Quejas y tareas hasta su resolución",

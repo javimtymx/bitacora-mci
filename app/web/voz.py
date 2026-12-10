@@ -32,6 +32,17 @@ def _puede_ver(u: Usuario, s: SesionCliente) -> bool:
     return u.es_direccion or s.autor_id == u.id or (u.rol == "lider" and u.area_id == s.area_id)
 
 
+def _puede_cargar(u: Usuario, c: Compromiso | None) -> None:
+    """Cargar una sesión: como evidencia de un compromiso, quien puede actuar sobre él (responsable, autor, líder o
+    Dirección) aunque no tenga el menú Voz del cliente; una sesión suelta, solo con ese menú."""
+    from ..services import accesos
+    if c is not None:
+        if not puede_actuar(u, c):
+            raise HTTPException(403, "Solo el responsable del compromiso, su líder o Dirección cargan su evidencia.")
+    elif not accesos.puede(u, "voz"):
+        raise HTTPException(403, "No tienes acceso a esta sección. Pídelo a Dirección.")
+
+
 def etiqueta_cliente(u: Usuario, s: SesionCliente) -> str:
     """El nombre del cliente lo ve todo el equipo (igual que en la agenda de clientes); las personas y la
     transcripción siguen restringidas."""
@@ -42,8 +53,7 @@ def etiqueta_cliente(u: Usuario, s: SesionCliente) -> str:
 def nueva(request: Request, compromiso: int | None = None, db: Session = Depends(get_db),
           u: Usuario = Depends(usuario_actual)):
     c = db.get(Compromiso, compromiso) if compromiso else None
-    if c and not puede_actuar(u, c):
-        raise HTTPException(403)
+    _puede_cargar(u, c)
     tipo = "objeciones" if (c and c.area and c.area.clave == "ventas") else "retencion"
     if c and c.predictiva and "prospect" in c.predictiva.nombre.lower():
         tipo = "venta_nueva"
@@ -61,8 +71,7 @@ async def crear_sesion(request: Request, fondo: BackgroundTasks, tipo: str = For
     if tipo not in vozcliente.TIPOS_CARGA:
         raise HTTPException(400)
     c = db.get(Compromiso, compromiso_id) if compromiso_id else None
-    if c and not puede_actuar(u, c):
-        raise HTTPException(403)
+    _puede_cargar(u, c)
     origen_s3 = None
     if subidas:  # el navegador la subió directo a S3: se lee de ahí y luego se borra el original
         from ..services import almacen

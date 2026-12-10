@@ -13,7 +13,8 @@ def test_rutas_se_mapean_a_su_menu():
     assert accesos.menu_de_ruta("/") == "inicio"
     assert accesos.menu_de_ruta("/kardex/3") == "inicio"
     assert accesos.menu_de_ruta("/voz-cliente") == "voz"
-    assert accesos.menu_de_ruta("/sesiones/4/analizar") == "voz"
+    assert accesos.menu_de_ruta("/sesiones/4/analizar") is None  # cada ruta de sesiones valida por compromiso
+    assert accesos.menu_de_ruta("/hallazgos/4/idea") == "voz"
     assert accesos.menu_de_ruta("/api/ia/compromiso") == "compromisos"
     assert accesos.menu_de_ruta("/reportes/compromisos.xlsx") == "reportes"
     assert accesos.menu_de_ruta("/perfil") is None
@@ -33,6 +34,14 @@ def test_quitar_menus_bloquea_menu_y_direccion(admin, manuel, db):
     assert r.status_code == 303 and r.headers["location"] == "/mi-semana"
     html = manuel.get("/mi-semana").text
     assert 'href="/voz-cliente"' not in html and 'href="/compromisos"' in html
+    # sin Voz del cliente no carga sesiones sueltas, pero sí la evidencia de SU compromiso
+    from app.models import Compromiso
+    assert manuel.get("/sesiones/nueva").status_code == 403
+    c = Compromiso(texto="Sesión 1:1 con Crown", responsable_id=m.id, autor_id=m.id, area_id=m.area_id,
+                   semana=semana_iso(hoy()), fecha_limite=hoy())
+    db.add(c)
+    db.commit()
+    assert manuel.get(f"/sesiones/nueva?compromiso={c.id}").status_code == 200
 
 
 def test_admin_no_se_bloquea(admin, db):
