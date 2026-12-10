@@ -643,7 +643,8 @@ def semana(db: Session, d: date | None = None) -> dict:
                     "plan_hoy": plan_hoy, "plan_sem": plan_sem, "incumplidos": incumplidos, "horas": h,
                     "proyecto": (x.proyecto if tipo == "tarea" else x.proyecto),
                     "bloqueo": (x.bloqueo if tipo == "tarea" else ("Esperando información" if x.estado == "info" else "")),
-                    "vence_hoy_sin_plan": bool(x.fecha_entrega == d and not plan_hoy)}
+                    "vence_hoy_sin_plan": bool(x.fecha_entrega == d and not plan_hoy),
+                    "entrega_hoy": x.fecha_entrega == d}
         col = cols.get(x.asignado_id)
         if col is None:
             if not x.asignado_id or x.asignado_id not in ids:
@@ -655,12 +656,12 @@ def semana(db: Session, d: date | None = None) -> dict:
                 tarjeta_["etiquetas"] = etiquetas + ["Se atiende hoy"]
                 col["horas_hoy"] += h
             col["demorados"].append(tarjeta_)
-        elif plan_hoy:
+        elif plan_hoy or tarjeta_["entrega_hoy"]:  # con entrega hoy ya es trabajo de hoy: no hace falta planearlo
+            if tarjeta_["vence_hoy_sin_plan"]:
+                col["vence_sin_plan"] += 1  # GuardIA lo menciona en la daily
             col["hoy"].append(tarjeta_)
             col["horas_hoy"] += h
         elif plan_sem or (x.fecha_entrega and d <= x.fecha_entrega <= vi):
-            if tarjeta_["vence_hoy_sin_plan"]:
-                col["vence_sin_plan"] += 1
             col["semana"].append(tarjeta_)
             col["horas_semana"] += h
         else:

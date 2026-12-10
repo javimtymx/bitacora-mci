@@ -201,13 +201,17 @@ def test_semana_demorados_hoy_y_planear(admin, db):
     dem = {c["ref"]: c for c in col["demorados"]}
     assert set(dem[f"ONE-{vencido.id}"]["etiquetas"]) == {"Entrega vencida", "Pendiente de la daily", "Se atiende hoy"}
     assert dem[f"TA-{ta.id}"]["etiquetas"] == ["Pendiente de la daily"]  # quedó sin completar después del día acordado
-    assert col["plan_hoy_n"] == 1 and col["vence_sin_plan"] == 1
-    assert any(c["ref"] == f"ONE-{vence_hoy.id}" and c["vence_hoy_sin_plan"] for c in col["semana"])
+    assert col["plan_hoy_n"] == 2 and col["vence_sin_plan"] == 1  # lo planeado hoy + lo que entrega hoy
+    # con entrega hoy ya es trabajo de hoy: va en «Hoy» y no ofrece «Planear para hoy»
+    assert any(c["ref"] == f"ONE-{vence_hoy.id}" and c["entrega_hoy"] for c in col["hoy"])
+    assert not any(c["ref"] == f"ONE-{vence_hoy.id}" for c in col["semana"])
     # replanear conserva el registro del compromiso incumplido
     pls = db.scalars(select(PlanDiario).where(PlanDiario.item_id == vencido.id, PlanDiario.tipo == "ticket").order_by(PlanDiario.fecha)).all()
     assert [x.estado for x in pls] == ["incumplido", "pendiente"]
     html = admin.get("/proyectos-semana").text
-    assert "Vence hoy · sin plan" in html and "Se atiende hoy" in html and "Pendiente de la daily" in html
+    assert "Entrega hoy" in html and "Se atiende hoy" in html and "Pendiente de la daily" in html
+    tarjeta = html.split(f"ONE-{vence_hoy.id} · Ticket")[1].split('class="sm-card')[0]
+    assert "Planear para hoy" not in tarjeta
     assert admin.get("/proyectos-tareas").status_code == 200 and admin.get("/proyectos-informe").status_code == 200
 
 
