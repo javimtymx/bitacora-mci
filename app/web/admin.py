@@ -106,7 +106,7 @@ def editar_usuario(uid: int, request: Request, nombre: str = Form(...), rol: str
                    costo_hora: str = Form("__sin_cambio__"), area_ticket: str = Form("__sin_cambio__"),
                    avisos_triage: bool = Form(False), puesto: str = Form("__sin_cambio__"), avisos_agenda: bool = Form(False),
                    revisa_tickets: bool = Form(False), horas_dia: str = Form(""), es_ingeniero: bool = Form(False),
-                   autoriza_vobo: bool = Form(False), db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
+                   autoriza_vobo: bool = Form(False), puede_borrar_proyectos: bool = Form(False), db: Session = Depends(get_db), u: Usuario = Depends(requiere_direccion)):
     x = db.get(Usuario, uid)
     if not x or rol not in ROLES:
         raise HTTPException(400)
@@ -127,7 +127,8 @@ def editar_usuario(uid: int, request: Request, nombre: str = Form(...), rol: str
         if bool(x.revisa_tickets) != revisa_tickets:
             cambios["revisa_tickets"] = (bool(x.revisa_tickets), revisa_tickets)
         x.revisa_tickets = revisa_tickets
-        for campo, v in (("es_ingeniero", es_ingeniero), ("autoriza_vobo", autoriza_vobo)):  # proyectos
+        for campo, v in (("es_ingeniero", es_ingeniero), ("autoriza_vobo", autoriza_vobo),
+                         ("puede_borrar_proyectos", puede_borrar_proyectos)):  # proyectos
             if bool(getattr(x, campo)) != v:
                 cambios[campo] = (bool(getattr(x, campo)), v)
                 setattr(x, campo, v)

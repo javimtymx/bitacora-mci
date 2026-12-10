@@ -79,6 +79,7 @@ class Usuario(Base):
     foto: Mapped[str | None] = mapped_column(String(300))  # ruta en el almacén; sin foto se muestran sus iniciales
     es_ingeniero: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # vista semanal y daily
     autoriza_vobo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # VoBo de proyectos
+    puede_borrar_proyectos: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # eliminar proyectos y tareas
     area_ticket: Mapped[str | None] = mapped_column(String(40))  # clave del catálogo «área del usuario» (ticket_opciones)
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     ultimo_acceso: Mapped[datetime | None] = mapped_column(DateTime)
@@ -1390,12 +1391,18 @@ class Proyecto(Base):
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     actualizado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     cerrado_en: Mapped[datetime | None] = mapped_column(DateTime)
+    # eliminado: deja de verse en todas partes, pero el registro y su historial se conservan (con quién, cuándo y motivo)
+    eliminado_en: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    eliminado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    eliminado_motivo: Mapped[str] = mapped_column(Text, default="")
 
     responsable: Mapped[Usuario | None] = relationship(foreign_keys=[responsable_id])
     autor: Mapped[Usuario] = relationship(foreign_keys=[creado_por])
     sprints: Mapped[list["Sprint"]] = relationship(back_populates="proyecto", order_by="Sprint.inicio")
     entregas: Mapped[list["Entrega"]] = relationship(back_populates="proyecto", order_by="Entrega.id")
-    tareas: Mapped[list["Tarea"]] = relationship(back_populates="proyecto", order_by="Tarea.id")
+    tareas: Mapped[list["Tarea"]] = relationship(
+        back_populates="proyecto", order_by="Tarea.id",
+        primaryjoin="and_(Proyecto.id == Tarea.proyecto_id, Tarea.eliminado_en.is_(None))")  # las eliminadas no cuentan
 
 
 class Sprint(Base):
@@ -1452,6 +1459,9 @@ class Tarea(Base):
     creado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     actualizado: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     hecho_en: Mapped[datetime | None] = mapped_column(DateTime)
+    eliminado_en: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    eliminado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    eliminado_motivo: Mapped[str] = mapped_column(Text, default="")
 
     proyecto: Mapped[Proyecto] = relationship(back_populates="tareas")
     sprint: Mapped[Sprint | None] = relationship()

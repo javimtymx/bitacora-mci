@@ -216,7 +216,7 @@ def detalle(tid: int, request: Request, db: Session = Depends(get_db), u: Usuari
 
 def _proyectos_abiertos(db: Session):
     from ..models import Proyecto
-    return list(db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado").order_by(Proyecto.nombre)))
+    return list(db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado", Proyecto.eliminado_en.is_(None)).order_by(Proyecto.nombre)))
 
 
 @router.post("/tickets/{tid}/comentar")

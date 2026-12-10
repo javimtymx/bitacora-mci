@@ -41,7 +41,7 @@ def _volver(request: Request, defecto: str) -> str:
 
 def _proyecto(db: Session, pid: int) -> Proyecto:
     p = db.get(Proyecto, pid)
-    if not p:
+    if not p or p.eliminado_en:
         raise HTTPException(404)
     return p
 
@@ -81,7 +81,7 @@ async def _subir(db: Session, u: Usuario, p: Proyecto, archivo: UploadFile, tipo
 def kanban(request: Request, responsable: str = "", q: str = "", cerrados: bool = False, db: Session = Depends(get_db),
            u: Usuario = Depends(usuario_actual)):
     _acceso(u)
-    proys = list(db.scalars(select(Proyecto).order_by(Proyecto.fecha_objetivo.is_(None), Proyecto.fecha_objetivo, Proyecto.id)))
+    proys = list(db.scalars(select(Proyecto).where(Proyecto.eliminado_en.is_(None)).order_by(Proyecto.fecha_objetivo.is_(None), Proyecto.fecha_objetivo, Proyecto.id)))
     if responsable.isdigit():
         proys = [p for p in proys if p.responsable_id == int(responsable)]
     if q.strip():
@@ -222,6 +222,37 @@ def renombrar(pid: int, request: Request, nombre: str = Form(...), motivo: str =
     db.commit()
     flash(request, "Título actualizado; el anterior queda en el historial." if cambio else "El título no cambió.")
     return ir(f"/proyectos/{pid}")
+
+
+@router.post("/proyectos/{pid}/eliminar")
+def eliminar_proyecto(pid: int, request: Request, motivo: str = Form(""), confirmacion: str = Form(""),
+                      db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    _acceso(u)
+    p = _proyecto(db, pid)
+    try:
+        pj.eliminar_proyecto(db, u, p, motivo, confirmacion)
+    except pj.ProyectoInvalido as e:
+        return _error(request, e, f"/proyectos/{pid}")
+    db.commit()
+    flash(request, f"Se eliminó el proyecto PR-{pid}. El registro y su motivo quedan en la auditoría.")
+    return ir("/proyectos")
+
+
+@router.post("/proyectos-tarea/{tid}/eliminar")
+def eliminar_tarea(tid: int, request: Request, motivo_eliminar: str = Form(""), db: Session = Depends(get_db),
+                   u: Usuario = Depends(usuario_actual)):
+    _acceso(u)
+    t = db.get(Tarea, tid)
+    if not t or t.eliminado_en or t.proyecto.eliminado_en:
+        raise HTTPException(404)
+    pid = t.proyecto_id
+    try:
+        pj.eliminar_tarea(db, u, t, motivo_eliminar)
+    except pj.ProyectoInvalido as e:
+        return _error(request, e, f"/proyectos/{pid}#tareas")
+    db.commit()
+    flash(request, f"Se eliminó la tarea TA-{tid}; queda en el historial del proyecto.")
+    return ir(f"/proyectos/{pid}#tareas")
 
 
 @router.post("/proyectos/{pid}/anexos")
@@ -482,7 +513,7 @@ def editar_tarea(tid: int, request: Request, titulo: str = Form(...), descripcio
                  bloqueo: str = Form(""), estado: str = Form(""), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     _acceso(u)
     t = db.get(Tarea, tid)
-    if not t:
+    if not t or t.eliminado_en or t.proyecto.eliminado_en:
         raise HTTPException(404)
     if not pj.puede_editar(u, t.proyecto) and t.asignado_id != u.id:
         raise HTTPException(403)
@@ -511,7 +542,7 @@ def editar_tarea(tid: int, request: Request, titulo: str = Form(...), descripcio
 def mover(tid: int, request: Request, estado: str = Form(...), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     _acceso(u)
     t = db.get(Tarea, tid)
-    if not t:
+    if not t or t.eliminado_en or t.proyecto.eliminado_en:
         raise HTTPException(404)
     try:
         pj.mover_tarea(db, u, t, estado)
@@ -576,7 +607,7 @@ def vincular(tid: int, request: Request, bg: BackgroundTasks, proyecto_id: str =
 def tareas(request: Request, proyecto: str = "", sprint: str = "", persona: str = "", soporte: bool = True,
            db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     _acceso(u)
-    ts = list(db.scalars(select(Tarea).order_by(Tarea.fecha_entrega.is_(None), Tarea.fecha_entrega, Tarea.id)))
+    ts = list(db.scalars(select(Tarea).where(Tarea.eliminado_en.is_(None), Tarea.proyecto_id.in_(pj.vivos())).order_by(Tarea.fecha_entrega.is_(None), Tarea.fecha_entrega, Tarea.id)))
     hace14 = utcnow() - timedelta(days=14)
     ts = [t for t in ts if t.estado != "hecho" or (t.hecho_en and t.hecho_en >= hace14)]
     if proyecto.isdigit():
@@ -592,7 +623,7 @@ def tareas(request: Request, proyecto: str = "", sprint: str = "", persona: str 
     for pl in db.scalars(select(PlanDiario).where(PlanDiario.estado == "pendiente", PlanDiario.fecha >= hoy())):
         planes.setdefault((pl.tipo, pl.item_id), pl)
     cols = list(TAREA_ESTADOS.items())
-    proys = list(db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado").order_by(Proyecto.nombre)))
+    proys = list(db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado", Proyecto.eliminado_en.is_(None)).order_by(Proyecto.nombre)))
     sprints = list(db.scalars(select(Sprint).where(Sprint.proyecto_id == int(proyecto)))) if proyecto.isdigit() else []
     return render(request, "proyectos_tareas.html", u, "proyectos-tareas", columnas=cols, tareas=ts, tickets=tks if soporte else [],
                   columna_ticket=pj.COLUMNA_TICKET, planes=planes, proyectos=proys, sprints=sprints, gente=pj.ingenieros(db),

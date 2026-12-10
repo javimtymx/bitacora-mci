@@ -353,3 +353,54 @@ def test_pasar_ticket_a_proyecto_lo_cierra_y_avisa_al_que_levanto_y_al_pm(admin,
     t2 = db.get(Ticket, t2.id)
     assert t2.estado == "cerrado" and t2.proyecto_rel == "vinculado" and t2.resolucion["tipo"] == "proyecto"
     assert any(pm.email.lower() in e["para"] for e in enviados)
+
+
+def test_eliminar_proyecto_y_tarea_solo_con_permiso_y_motivo(admin, db):
+    from app.models import Tarea
+    _acceso(db, "jmartinez@onecore.mx")
+    jm = _u(db, "jmartinez@onecore.mx")
+    t = _ticket(db, "Generar ZIP de reportes", asignado_id=jm.id)
+    admin.post(f"/tickets/{t.id}/convertir-proyecto", data={})
+    db.expire_all()
+    p = db.scalar(select(Proyecto).where(Proyecto.ticket_origen_id == t.id))
+    for titulo in ("Diseño", "Pruebas"):
+        db.add(Tarea(proyecto_id=p.id, titulo=titulo, creado_por=jm.id, descripcion="", bloqueo=""))
+    db.commit()
+    db.refresh(p)
+    ta = p.tareas[0]
+    # sin el permiso no aparece ni se puede
+    jm.puede_borrar_proyectos = False
+    db.commit()
+    assert 'data-open="pj-borrar"' not in admin.get(f"/proyectos/{p.id}").text
+    admin.post(f"/proyectos-tarea/{ta.id}/eliminar", data={"motivo_eliminar": "duplicada"})
+    db.expire_all()
+    assert db.get(Tarea, ta.id).eliminado_en is None
+    # se activa en el perfil del usuario
+    r_u = admin.post(f"/admin/usuarios/{jm.id}", data={"nombre": jm.nombre, "rol": jm.rol, "menus_form": "1", "puede_confidencial": "true",
+                                                 "recibe_correos": "true", "puede_borrar_proyectos": "true"})
+    db.expire_all()
+    jm = db.get(Usuario, jm.id)
+    assert jm.puede_borrar_proyectos  # se activa en el perfil del usuario (Configurar → Usuarios)
+    html = admin.get(f"/proyectos/{p.id}").text
+    assert 'data-open="pj-borrar"' in html and f'/proyectos-tarea/{ta.id}/eliminar' in html
+    admin.post(f"/proyectos-tarea/{ta.id}/eliminar", data={"motivo_eliminar": "x"})  # motivo muy corto
+    db.expire_all()
+    assert db.get(Tarea, ta.id).eliminado_en is None
+    admin.post(f"/proyectos-tarea/{ta.id}/eliminar", data={"motivo_eliminar": "Se capturó duplicada"})
+    db.expire_all()
+    p = db.get(Proyecto, p.id)
+    assert db.get(Tarea, ta.id).eliminado_en and [x.titulo for x in p.tareas] == ["Pruebas"]
+    assert "eliminó la tarea" in admin.get(f"/proyectos/{p.id}").text
+    # proyecto: pide escribir PR-n
+    admin.post(f"/proyectos/{p.id}/eliminar", data={"motivo": "Se creó por error", "confirmacion": "PR-999"})
+    db.expire_all()
+    assert db.get(Proyecto, p.id).eliminado_en is None
+    admin.post(f"/proyectos/{p.id}/eliminar", data={"motivo": "Se creó por error", "confirmacion": f"pr-{p.id}"})
+    db.expire_all()
+    p = db.get(Proyecto, p.id)
+    t = db.get(Ticket, t.id)
+    assert p.eliminado_en and p.eliminado_motivo == "Se creó por error" and p.ticket_origen_id is None
+    assert t.proyecto_id is None and all(x.eliminado_en for x in db.scalars(select(Tarea).where(Tarea.proyecto_id == p.id)))
+    assert admin.get(f"/proyectos/{p.id}").status_code == 404
+    assert f"/proyectos/{p.id}\"" not in admin.get("/proyectos").text
+    assert db.scalar(select(Proyecto).where(Proyecto.id == p.id)) is not None  # el registro se conserva

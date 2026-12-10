@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import (ChecklistPunto, ChecklistRegistro, Entrega, PlanDiario, Proyecto, ProyectoAnexo, ProyectoEvento,
-                      PROYECTO_ETAPAS, Sprint, Tarea, TAREA_ESTADOS, Ticket, Usuario, utcnow)
+                      PROYECTO_ETAPAS, Sprint, Tarea, TAREA_ESTADOS, Ticket, TicketComentario, Usuario, utcnow)
 from .util import auditar, hoy
 
 ORDEN = list(PROYECTO_ETAPAS)  # backlog … cerrado
@@ -217,6 +217,61 @@ def _evento(db, p, tipo, u, entrega=None, de="", a="", motivo="", detalle=None):
     p.actualizado = utcnow()
 
 
+def vivos():
+    """Subconsulta de ids de proyectos no eliminados."""
+    return select(Proyecto.id).where(Proyecto.eliminado_en.is_(None))
+
+
+def puede_borrar(u: Usuario) -> bool:
+    return bool(u and u.activo and u.puede_borrar_proyectos)
+
+
+def _motivo_borrar(u: Usuario, motivo: str) -> str:
+    if not puede_borrar(u):
+        raise ProyectoInvalido("No tienes permiso para eliminar proyectos ni tareas (se activa en Configurar → Usuarios).")
+    m = " ".join((motivo or "").split())
+    if len(m) < 5:
+        raise ProyectoInvalido("Escribe el motivo para eliminar (queda en el historial).")
+    return m[:500]
+
+
+def eliminar_tarea(db: Session, u: Usuario, t: Tarea, motivo: str) -> None:
+    """La tarea deja de verse y de contar; el registro se conserva con quién, cuándo y por qué."""
+    m = _motivo_borrar(u, motivo)
+    if t.eliminado_en:
+        return
+    t.eliminado_en, t.eliminado_por, t.eliminado_motivo = utcnow(), u.id, m
+    _evento(db, t.proyecto, "tarea_eliminada", u, de=f"TA-{t.id} {t.titulo[:150]}", motivo=m)
+    auditar(db, "eliminar", "tarea", t.id, u.id, proyecto=t.proyecto_id, motivo=m)
+
+
+def eliminar_proyecto(db: Session, u: Usuario, p: Proyecto, motivo: str, confirmacion: str) -> None:
+    """El proyecto y sus tareas dejan de verse. Los tickets ligados se desligan (conservan su historia) y el ticket de origen
+    puede volver a convertirse. El registro completo se conserva para auditoría."""
+    m = _motivo_borrar(u, motivo)
+    if (confirmacion or "").strip().upper() != f"PR-{p.id}":
+        raise ProyectoInvalido(f"Para confirmar escribe exactamente PR-{p.id}.")
+    if p.eliminado_en:
+        return
+    ahora = utcnow()
+    for t in list(p.tareas):
+        t.eliminado_en, t.eliminado_por, t.eliminado_motivo = ahora, u.id, f"Se eliminó el proyecto PR-{p.id}: {m}"[:500]
+    for tk in db.scalars(select(Ticket).where(Ticket.proyecto_id == p.id)):
+        db.add(TicketComentario(ticket_id=tk.id, autor_id=u.id, tipo="sistema",
+                                texto=f"Se eliminó el proyecto PR-{p.id} «{p.nombre}» al que estaba ligado. Motivo: {m}"))
+        tk.proyecto_id, tk.proyecto_rel = None, None
+    from ..models import RoadmapTarjeta
+    for rt in db.scalars(select(RoadmapTarjeta).where(RoadmapTarjeta.proyecto_id == p.id)):
+        rt.proyecto_id = None
+        if rt.estado == "proyecto":
+            rt.estado = "aprobada"  # el sprint de valor vuelve a estar disponible para pasar a proyecto
+    origen = p.ticket_origen_id
+    p.ticket_origen_id = None  # el ticket podría volver a originar un proyecto
+    p.eliminado_en, p.eliminado_por, p.eliminado_motivo = ahora, u.id, m
+    _evento(db, p, "eliminado", u, de=p.nombre[:200], motivo=m)
+    auditar(db, "eliminar", "proyecto", p.id, u.id, nombre=p.nombre[:200], motivo=m, ticket_origen=origen)
+
+
 def renombrar(db: Session, u: Usuario, p: Proyecto, nombre: str, motivo: str = "") -> bool:
     """Cambia el título del proyecto; el nombre anterior queda en el historial. Devuelve False si no cambió."""
     if not puede_editar(u, p):
@@ -391,7 +446,7 @@ def cambiar_fechas(db: Session, u: Usuario, p: Proyecto, inicio: date | None, ob
 
 def convertir_ticket(db: Session, u: Usuario, t: Ticket, trabajo_migrado: bool = False) -> tuple[Proyecto, bool]:
     """Convierte un ticket en proyecto. Si ya se convirtió antes, regresa el mismo (no duplica)."""
-    ya = db.scalar(select(Proyecto).where(Proyecto.ticket_origen_id == t.id))
+    ya = db.scalar(select(Proyecto).where(Proyecto.ticket_origen_id == t.id, Proyecto.eliminado_en.is_(None)))
     if ya:
         return ya, False
     objetivo = "\n".join(x for x in [t.descripcion or "", f"Resultado esperado: {t.esperado}" if t.esperado else ""] if x).strip()
@@ -549,7 +604,8 @@ def planear(db: Session, u: Usuario, tipo: str, item_id: int, fecha: date, ingen
 
 def _items_activos(db: Session) -> list[tuple[str, object]]:
     ts = [("ticket", t) for t in db.scalars(select(Ticket).where(Ticket.estado.in_(TICKET_ACTIVOS))) if en_wip(t)]
-    ta = [("tarea", t) for t in db.scalars(select(Tarea).where(Tarea.estado.in_(TAREA_ACTIVAS)))]
+    ta = [("tarea", t) for t in db.scalars(select(Tarea).where(Tarea.estado.in_(TAREA_ACTIVAS), Tarea.eliminado_en.is_(None),
+                                                                Tarea.proyecto_id.in_(vivos())))]
     return ts + ta
 
 
@@ -622,7 +678,7 @@ def semana(db: Session, d: date | None = None) -> dict:
 
 def informe(db: Session, desde: date, hasta: date) -> dict:
     ini, fin = datetime.combine(desde, datetime.min.time()), datetime.combine(hasta, datetime.max.time())
-    proys = list(db.scalars(select(Proyecto).order_by(Proyecto.etapa, Proyecto.nombre)))
+    proys = list(db.scalars(select(Proyecto).where(Proyecto.eliminado_en.is_(None)).order_by(Proyecto.etapa, Proyecto.nombre)))
     filas = []
     for p in proys:
         if p.etapa == "cerrado" and p.cerrado_en and p.cerrado_en < ini:

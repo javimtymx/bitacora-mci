@@ -71,7 +71,7 @@ def datos(db: Session, d: date | None = None) -> dict:
                               f"{pl.avance_esperado or 'terminarlo'} | resultado: {pl.estado}")
     # proyectos y entregas
     proys = []
-    for p in db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado")):
+    for p in db.scalars(select(Proyecto).where(Proyecto.etapa != "cerrado", Proyecto.eliminado_en.is_(None))):
         refs[f"PR-{p.id}"] = {"url": f"/proyectos/{p.id}", "titulo": p.nombre, "tipo": "proyecto", "id": p.id}
         e = pj.entrega_actual(p)
         if e:

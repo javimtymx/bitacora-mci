@@ -12,6 +12,9 @@
       <div class="field"><label>Horas estimadas</label><input class="input" name="horas" value="{{ x.horas|float if x.horas else '' }}"></div>
     </div>
     <div class="field"><label>Bloqueo (vacío = sin bloqueo)</label><input class="input" name="bloqueo" value="{{ x.bloqueo }}" placeholder="Ej. Esperando credenciales de VUCEM del cliente"></div>
+    {% if u.puede_borrar_proyectos %}<details style="margin-top:6px"><summary class="small" style="color:#B3261E;cursor:pointer">{{ icon('trash', 13) }} Eliminar esta tarea</summary>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap"><input class="input" name="motivo_eliminar" placeholder="Motivo (queda en el historial)" maxlength="500">
+        <button class="btn sm" style="background:#B3261E;color:#fff;white-space:nowrap" type="submit" formaction="/proyectos-tarea/{{ x.id }}/eliminar" formnovalidate>Eliminar</button></div></details>{% endif %}
   </div>
   <div class="mf" style="justify-content:space-between"><span class="row" style="gap:8px">
     <button class="btn sm soft" type="submit" formaction="/proyectos-semana/planear" name="tipo" value="tarea" title="Lo agrega al plan de hoy de su responsable">{{ icon('cal', 14) }}Planear para hoy</button><input type="hidden" name="item_id" value="{{ x.id }}"></span>

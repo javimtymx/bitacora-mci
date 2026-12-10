@@ -9,7 +9,8 @@
       <span class="muted">{{ p.fecha_inicio.strftime('%d/%m/%Y') if p.fecha_inicio else '—' }} → {{ p.fecha_objetivo.strftime('%d/%m/%Y') if p.fecha_objetivo else 'sin fecha objetivo' }}</span>
       <span class="pj-sal {{ salud.clave }}">{{ salud.texto }}</span></span></div>
   <div class="row">{% if puede and tr %}<form method="post" action="/proyectos/{{ p.id }}/avanzar"><button class="btn yellow" {{ 'disabled title=Completa lo pendiente' if faltan }}>{{ icon('up', 16) }}Avanzar a {{ etapas[tr.split('>')[1]] if not (tr == 'implementacion>cerrado' and entrega and p.entregas|selectattr('comprometida')|rejectattr('etapa','equalto','implementada')|list|length > 1) else 'la siguiente entrega' }}</button></form>{% endif %}
-    {% if puede and p.etapa not in ('backlog', 'cerrado') %}<button class="btn soft" data-open="regresar">Regresar etapa</button>{% endif %}</div>
+    {% if puede and p.etapa not in ('backlog', 'cerrado') %}<button class="btn soft" data-open="regresar">Regresar etapa</button>{% endif %}
+    {% if u.puede_borrar_proyectos %}<button class="btn ghost" type="button" data-open="pj-borrar" title="Eliminar el proyecto" style="color:#B3261E">{{ icon('trash', 15) }} Eliminar</button>{% endif %}</div>
 </div>
 <div class="steps" role="list">{% for k in orden %}<span role="listitem" class="{{ 'on' if k == p.etapa else 'done' if orden.index(k) < orden.index(p.etapa) }}">{{ etapas[k] }}</span>{% endfor %}</div>
 
@@ -199,7 +200,7 @@
 {# ------------------------------------------------ historial #}
 <section class="card pad" id="historial"><h2>Historial</h2>
   <ul class="pj-hist">{% for ev in eventos %}<li><span class="small muted">{{ hora_local(ev.en) }}</span> <b>{{ ev.autor.nombre if ev.autor else 'Sistema' }}</b> ·
-    {% if ev.tipo == 'avance' %}avanzó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'regreso' %}regresó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'nombre' %}cambió el título «{{ ev.de }}» a <b>«{{ ev.a }}»</b>{% elif ev.tipo == 'fecha' %}cambió fechas {{ ev.de.replace('|', ' → ') }} a <b>{{ ev.a.replace('|', ' → ') }}</b>{% else %}{{ ev.tipo }}{{ ' ' ~ ev.a if ev.a }}{% endif %}{% if ev.motivo %}: {{ ev.motivo }}{% endif %}</li>
+    {% if ev.tipo == 'avance' %}avanzó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'regreso' %}regresó {{ etapas.get(ev.de, ev.de) }} → <b>{{ etapas.get(ev.a, ev.a) }}</b>{% elif ev.tipo == 'tarea_eliminada' %}eliminó la tarea <b>{{ ev.de }}</b>{% elif ev.tipo == 'nombre' %}cambió el título «{{ ev.de }}» a <b>«{{ ev.a }}»</b>{% elif ev.tipo == 'fecha' %}cambió fechas {{ ev.de.replace('|', ' → ') }} a <b>{{ ev.a.replace('|', ' → ') }}</b>{% else %}{{ ev.tipo }}{{ ' ' ~ ev.a if ev.a }}{% endif %}{% if ev.motivo %}: {{ ev.motivo }}{% endif %}</li>
   {% else %}<li class="muted">Sin movimientos.</li>{% endfor %}</ul>
 </section>
 {% endblock %}
@@ -213,6 +214,13 @@
     <p class="small muted" style="margin:0">Los puntos del checklist desde esa etapa se vuelven a pedir; los completados quedan en el historial.</p></div>
   <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn dark">Regresar</button></div></form></div>
 {% endif %}
+{% if u.puede_borrar_proyectos %}<div class="overlay" id="pj-borrar"><form class="modal" method="post" action="/proyectos/{{ p.id }}/eliminar" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="t-borrar">
+  <div class="mh"><h2 id="t-borrar">Eliminar PR-{{ p.id }}</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
+  <div class="sec" style="border-top:0">
+    <p class="small" style="margin:0 0 10px;background:#FDECEA;border:1px solid #F2B8B5;border-radius:10px;padding:8px 10px">El proyecto y sus {{ p.tareas|length }} tarea(s) dejan de verse en toda la Bitácora. Los tickets ligados se desligan (con una nota) y el ticket de origen podrá volver a pasar a proyecto. El registro se conserva en la auditoría con quién, cuándo y por qué.</p>
+    <div class="field"><label for="pj-borrar-m">Motivo</label><textarea class="input" id="pj-borrar-m" name="motivo" rows="2" required minlength="5" placeholder="Ej. se creó por error / duplicado de PR-8"></textarea></div>
+    <div class="field"><label for="pj-borrar-c">Para confirmar escribe <b>PR-{{ p.id }}</b></label><input class="input" id="pj-borrar-c" name="confirmacion" required autocomplete="off" pattern="[Pp][Rr]-{{ p.id }}"></div></div>
+  <div class="mf"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn" style="background:#B3261E;color:#fff">{{ icon('trash', 15) }} Eliminar proyecto</button></div></form></div>{% endif %}
 {% if puede %}<div class="overlay" id="pj-carga"><form class="modal" method="post" action="/proyectos/{{ p.id }}/tareas/excel" enctype="multipart/form-data" style="max-width:600px" role="dialog" aria-modal="true" aria-labelledby="t-carga">
   <div class="mh"><h2 id="t-carga">Cargar tareas desde Excel</h2><button class="btn ghost" type="button" data-close aria-label="Cerrar" style="width:42px;padding:0">{{ icon('x') }}</button></div>
   <div class="sec" style="border-top:0">
