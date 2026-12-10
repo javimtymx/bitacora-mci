@@ -46,6 +46,8 @@ PLANTILLA = [
 
 TICKET_ACTIVOS = ("pendiente", "planeado", "en_curso", "revision", "vobo", "info")
 TAREA_ACTIVAS = ("backlog", "por_hacer", "en_curso", "revision")
+# carga del ingeniero: un ticket en revisión o en V°B° espera al solicitante, no al ingeniero; los cerrados ya no son trabajo
+TICKET_EN_CARGA = ("pendiente", "planeado", "en_curso", "info")
 # vista: estados de ticket → columnas del Kanban de tareas
 COLUMNA_TICKET = {"nuevo": "backlog", "pendiente": "backlog", "planeado": "por_hacer", "en_curso": "en_curso",
                   "revision": "revision", "vobo": "revision", "info": "revision", "cerrado": "hecho"}
@@ -603,7 +605,7 @@ def planear(db: Session, u: Usuario, tipo: str, item_id: int, fecha: date, ingen
 
 
 def _items_activos(db: Session) -> list[tuple[str, object]]:
-    ts = [("ticket", t) for t in db.scalars(select(Ticket).where(Ticket.estado.in_(TICKET_ACTIVOS))) if en_wip(t)]
+    ts = [("ticket", t) for t in db.scalars(select(Ticket).where(Ticket.estado.in_(TICKET_EN_CARGA))) if en_wip(t)]
     ta = [("tarea", t) for t in db.scalars(select(Tarea).where(Tarea.estado.in_(TAREA_ACTIVAS), Tarea.eliminado_en.is_(None),
                                                                 Tarea.proyecto_id.in_(vivos())))]
     return ts + ta

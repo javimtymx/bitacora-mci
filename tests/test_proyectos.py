@@ -408,3 +408,16 @@ def test_eliminar_proyecto_y_tarea_solo_con_permiso_y_motivo(admin, db):
     assert admin.get(f"/proyectos/{p.id}").status_code == 404
     assert f"/proyectos/{p.id}\"" not in admin.get("/proyectos").text
     assert db.scalar(select(Proyecto).where(Proyecto.id == p.id)) is not None  # el registro se conserva
+
+
+def test_semana_no_carga_tickets_en_revision_vobo_ni_cerrados(admin, db):
+    yo = _u(db, "jmartinez@onecore.mx")
+    yo.es_ingeniero = True
+    d = hoy()
+    ids = {e: _ticket(db, f"Ticket {e}", asignado_id=yo.id, estado=e, fecha_entrega=d - timedelta(days=2)).id
+           for e in ("en_curso", "revision", "vobo", "cerrado")}
+    s = pj.semana(db, d)
+    col = next(c for c in s["columnas"] if c["u"].id == yo.id)
+    refs = {c["ref"] for fila in ("demorados", "hoy", "semana", "otros") for c in col[fila]}
+    assert f"ONE-{ids['en_curso']}" in refs
+    assert not refs & {f"ONE-{ids[e]}" for e in ("revision", "vobo", "cerrado")}
