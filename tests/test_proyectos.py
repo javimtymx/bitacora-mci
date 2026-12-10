@@ -314,3 +314,42 @@ def test_carga_de_tareas_desde_excel_con_plantilla_y_catalogos(admin, db):
     t = nuevas["Diseñar pantallas"]
     assert t.estado == "por_hacer" and t.asignado_id == ing.id and t.sprint.nombre == "Sprint 1: Único" and float(t.horas) == 6
     assert nuevas["Integrar API"].fecha_entrega == date(2026, 12, 21) and float(nuevas["Integrar API"].horas) == 2.5
+
+
+def test_pasar_ticket_a_proyecto_lo_cierra_y_avisa_al_que_levanto_y_al_pm(admin, db, monkeypatch):
+    from app.services import correo, parametros
+    from app.services import tickets as tk
+    enviados = []
+    monkeypatch.setattr(correo, "enviar", lambda para, asunto, cuerpo, enlace=None, **kw: enviados.append(
+        {"para": para, "asunto": asunto, "cuerpo": cuerpo, "enlace": enlace}) or "simulado")
+    _acceso(db, "jmartinez@onecore.mx")
+    pm = _u(db, "mpineda@onecore.mx")
+    r = admin.post("/admin/parametros", data={"proyectos_pm_correos": "nadie@onecore.mx", "motivo": "PM"}, follow_redirects=False)
+    assert parametros.get(db, "proyectos_pm_correos") == ""  # un correo que no es usuario activo se rechaza
+    admin.post("/admin/parametros", data={"proyectos_pm_correos": pm.email.upper(), "motivo": "PM de proyectos"})
+    db.expire_all()
+    assert [x.id for x in parametros.pm_proyectos(db)] == [pm.id]
+    t = _ticket(db, "Generación de 3 criterios SKU-fracción", asignado_id=_u(db, "jmartinez@onecore.mx").id, estado="planeado",
+                horas_reales=9)
+    r = admin.post(f"/tickets/{t.id}/convertir-proyecto", data={}, follow_redirects=False)
+    assert r.headers["location"].endswith("#datos")
+    db.expire_all()
+    t = db.get(Ticket, t.id)
+    p = db.scalar(select(Proyecto).where(Proyecto.ticket_origen_id == t.id))
+    assert t.estado == "cerrado" and t.resolucion["tipo"] == "proyecto" and t.resolucion["proyecto_id"] == p.id
+    assert t.trabajo_migrado and not pj.en_wip(t) and "Pasó a proyecto" in tk.cierres(db, True).values()
+    assert "proyecto" not in tk.cierres(db)  # no se elige a mano al cerrar
+    db.commit()
+    autor = [e for e in enviados if "mcoronado@onecore.mx" in e["para"]]
+    al_pm = [e for e in enviados if pm.email.lower() in e["para"]]
+    assert autor and "pasó a proyecto" in autor[0]["asunto"] and f"PR-{p.id}" in autor[0]["cuerpo"]
+    assert al_pm and f"PR-{p.id}" in al_pm[0]["asunto"] and al_pm[0]["enlace"].endswith(f"/proyectos/{p.id}")
+    assert "Pasó a proyecto" in admin.get(f"/tickets/{t.id}").text or "pasó al proyecto" in admin.get(f"/tickets/{t.id}").text
+    # vincular a un proyecto actual con «cerrar»
+    enviados.clear()
+    t2 = _ticket(db, "Otro criterio", estado="en_curso")
+    admin.post(f"/tickets/{t2.id}/vincular-proyecto", data={"proyecto_id": p.id, "cerrar": "true"})
+    db.expire_all()
+    t2 = db.get(Ticket, t2.id)
+    assert t2.estado == "cerrado" and t2.proyecto_rel == "vinculado" and t2.resolucion["tipo"] == "proyecto"
+    assert any(pm.email.lower() in e["para"] for e in enviados)

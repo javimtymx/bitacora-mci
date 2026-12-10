@@ -1103,7 +1103,8 @@ TICKET_CIERRES = {"corregido": "Corregido en código", "configuracion": "Ajuste 
                   "duplicado": "Duplicado", "backlog": "Pasa a backlog de mejoras",
                   "aclaracion": "Aclaración (no era falla)", "cancelado": "Cancelado"}
 # cierres sin causa raíz: solo motivo; no alimentan la base de conocimiento de GuardIA
-TICKET_CIERRES_SIN_CAUSA = ("aclaracion", "cancelado")
+TICKET_CIERRES_SIN_CAUSA = ("aclaracion", "cancelado", "proyecto")
+TICKET_CIERRE_PROYECTO = ("proyecto", "Pasó a proyecto")  # cierre automático: el trabajo sigue en GuardIA Projects
 
 
 class TicketOpcion(Base):

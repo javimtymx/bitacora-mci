@@ -524,7 +524,7 @@ def mover(tid: int, request: Request, estado: str = Form(...), db: Session = Dep
 # ---------------------------------------------------------------- tickets ↔ proyectos
 
 @router.post("/tickets/{tid}/convertir-proyecto")
-def convertir(tid: int, request: Request, trabajo_migrado: bool = Form(False), db: Session = Depends(get_db),
+def convertir(tid: int, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db),
               u: Usuario = Depends(usuario_actual)):
     _acceso(u)
     if not pj.puede_editar(u):
@@ -532,15 +532,26 @@ def convertir(tid: int, request: Request, trabajo_migrado: bool = Form(False), d
     t = db.get(Ticket, tid)
     if not t:
         raise HTTPException(404)
-    p, nuevo = pj.convertir_ticket(db, u, t, trabajo_migrado)
+    p, nuevo = pj.convertir_ticket(db, u, t, True)  # el trabajo pasa completo al proyecto
+    cerrado = _cerrar_ticket_por_proyecto(db, u, t, p)
     db.commit()
-    flash(request, f"Se creó el proyecto PR-{p.id} desde ONE-{t.id}: completa sus datos (objetivo, alcance, responsable y fechas)."
+    if cerrado:
+        from ..services import tickets_correo
+        bg.add_task(tickets_correo.en_fondo, "proyecto", t.id, u.id, proyecto_id=p.id, nuevo=nuevo)
+    flash(request, (f"Se creó el proyecto PR-{p.id} desde ONE-{t.id}" + (" y el ticket quedó cerrado" if cerrado else "")
+                    + ": completa sus datos (objetivo, alcance, responsable y fechas). Se avisó a quien lo levantó y al PM.")
           if nuevo else f"Este ticket ya era el origen del proyecto PR-{p.id}; no se duplicó.")
     return ir(f"/proyectos/{p.id}#datos" if nuevo else f"/proyectos/{p.id}")
 
 
+def _cerrar_ticket_por_proyecto(db: Session, u: Usuario, t: Ticket, p: Proyecto) -> bool:
+    from ..services import tickets as tk
+    return tk.cerrar_por_proyecto(db, u, t, p)
+
+
 @router.post("/tickets/{tid}/vincular-proyecto")
-def vincular(tid: int, request: Request, proyecto_id: str = Form(""), db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+def vincular(tid: int, request: Request, bg: BackgroundTasks, proyecto_id: str = Form(""), cerrar: bool = Form(False),
+             db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
     _acceso(u)
     t = db.get(Ticket, tid)
     if not t:
@@ -550,7 +561,12 @@ def vincular(tid: int, request: Request, proyecto_id: str = Form(""), db: Sessio
         pj.vincular_ticket(db, u, t, p)
     except pj.ProyectoInvalido as e:
         return _error(request, e, request.headers.get("referer") or f"/tickets/{tid}")
+    cerrado = bool(p and cerrar and _cerrar_ticket_por_proyecto(db, u, t, p))
     db.commit()
+    if cerrado:
+        from ..services import tickets_correo
+        bg.add_task(tickets_correo.en_fondo, "proyecto", t.id, u.id, proyecto_id=p.id, nuevo=False)
+        flash(request, f"El ticket pasó a PR-{p.id} y quedó cerrado; se avisó a quien lo levantó y al PM.")
     return ir(_volver(request, f"/tickets/{tid}"))
 
 

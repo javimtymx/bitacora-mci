@@ -289,7 +289,11 @@ def impactos(db: Session, todas: bool = False) -> dict[str, str]:
 
 def cierres(db: Session, todas: bool = False) -> dict[str, str]:
     """Catálogo «¿Cómo se resolvió?» del cierre (ABC en Configurar GuardIA Ticket)."""
-    return {o.clave: o.etiqueta for o in opciones(db, "cierre", todas)} or dict(TICKET_CIERRES)
+    from ..models import TICKET_CIERRE_PROYECTO
+    out = {o.clave: o.etiqueta for o in opciones(db, "cierre", todas)} or dict(TICKET_CIERRES)
+    if todas:  # el cierre por paso a proyecto lo pone el sistema: no se elige a mano, pero se rotula
+        out.setdefault(*TICKET_CIERRE_PROYECTO)
+    return out
 
 
 def productos(db: Session, todas: bool = False) -> list[str]:
@@ -1024,6 +1028,24 @@ def _datos_solucion(db: Session, tipo_cierre: str, causa: str, solucion: str, ho
     elif len(causa) < 10 or len(solucion) < 15:
         raise TicketInvalido("Escribe la causa y la solución: con eso GuardIA resuelve los próximos tickets parecidos.")
     return horas_reales, causa, solucion
+
+
+def cerrar_por_proyecto(db: Session, u: Usuario, t: Ticket, p) -> bool:
+    """Cierra el ticket porque su trabajo pasó a un proyecto: no pide causa ni solución (no alimenta la base de
+    conocimiento) y el seguimiento sigue en el proyecto. Devuelve False si ya estaba cerrado."""
+    if t.estado == "cerrado":
+        return False
+    t.resolucion = {"tipo": "proyecto", "causa": "", "modulos": "", "por": u.id, "por_nombre": u.nombre, "proyecto_id": p.id,
+                    "solucion": f"El trabajo pasó al proyecto PR-{p.id} «{p.nombre}»; el seguimiento continúa en GuardIA Projects."}
+    if t.horas_reales is not None:
+        ing = db.get(Usuario, t.asignado_id) if t.asignado_id else None
+        t.costo_hora = ing.costo_hora if ing else None  # lo invertido en soporte queda con su costo
+    t.trabajo_migrado = True
+    t.estado, t.cerrado_en, t.actualizado = "cerrado", utcnow(), utcnow()
+    db.add(TicketComentario(ticket_id=t.id, autor_id=u.id, tipo="sistema",
+                            texto=f"Cerrado: pasó al proyecto PR-{p.id} «{p.nombre}». El seguimiento continúa en el proyecto."))
+    auditar(db, "ticket_cerrar", "ticket", t.id, u.id, tipo="proyecto", proyecto=p.id)
+    return True
 
 
 def resolver(db: Session, u: Usuario, t: Ticket, *, tipo_cierre: str, causa: str, solucion: str, modulos: str = "",

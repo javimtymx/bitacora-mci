@@ -227,10 +227,11 @@
     </div>
     <form method="post" action="/tickets/{{ t.id }}/vincular-proyecto" class="col pj-modo" data-modo="actual" style="gap:10px;border-top:1px solid var(--line);padding-top:12px">
       <div class="field"><label for="pjv-sel">Proyecto</label><select class="input" id="pjv-sel" name="proyecto_id" {{ 'required' if not t.proyecto }}><option value="">{{ 'Desvincular del proyecto' if t.proyecto else 'Elige un proyecto…' }}</option>{% for p in pj_lista %}<option value="{{ p.id }}" {{ 'selected' if t.proyecto_id == p.id }}>PR-{{ p.id }} · {{ p.nombre|truncate(70) }} ({{ pj_etapas.get(p.etapa, p.etapa) }})</option>{% endfor %}</select></div>
+      {% if t.estado != 'cerrado' %}<label class="check small"><input type="checkbox" name="cerrar" value="true" checked><span>Cerrar el ticket: el trabajo sigue en el proyecto (se avisa a quien lo levantó y al PM). Desmárcalo si el ticket debe seguir su propio flujo de soporte.</span></label>{% endif %}
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn soft" type="button" data-close>Cancelar</button><button class="btn dark" type="submit">{{ 'Guardar' if t.proyecto else 'Pasar al proyecto' }}</button></div>
     </form>
     {% if not t.proyecto %}<form method="post" action="/tickets/{{ t.id }}/convertir-proyecto" class="col pj-modo" data-modo="nuevo" style="gap:10px;border-top:1px solid var(--line);padding-top:12px" hidden>
-      <label class="check small"><input type="checkbox" name="trabajo_migrado" value="true">El trabajo pasa completo a las tareas del proyecto (el ticket sale del WIP de tickets)</label>
+      <p class="small" style="margin:0;background:#FFF7E0;border:1px solid #F0C36A;border-radius:10px;padding:8px 10px">El trabajo pasa completo al proyecto: <b>el ticket se cierra</b> como «Pasó a proyecto» y el seguimiento continúa en el proyecto. Se avisa por correo a quien lo levantó y al PM de proyectos.</p>
       <p class="small muted" style="margin:0">Al crearlo te llevo a la pantalla del proyecto para que completes objetivo, alcance, responsable y fechas. Un ticket solo puede originar un proyecto.</p>
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn soft" type="button" data-close>Cancelar</button><button class="btn dark" type="submit">Crear proyecto y completar datos</button></div>
     </form>{% endif %}

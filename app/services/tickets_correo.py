@@ -165,6 +165,32 @@ def avisos(db: Session, evento: str, t: Ticket, actor: Usuario | None, **x) -> l
               f"{actor.nombre} cerró el ticket en tu lugar. Motivo: {x.get('comentario', '')}\n{ficha}\n"
               f"Solución: {r.get('solucion', '')}\nSi no quedó resuelto, entra al ticket y usa «Reabrir».",
               "Ver la solución", interesados=True)
+    elif evento == "proyecto":
+        from . import parametros
+        from ..models import Proyecto
+        p = db.get(Proyecto, x.get("proyecto_id")) if x.get("proyecto_id") else None
+        if p:
+            base = get_settings().base_url.rstrip("/")
+            ligap = f"{base}/proyectos/{p.id}"
+            a([t.autor], f"{t.folio}: pasó a proyecto · etapa Cerrado",
+              f"Tu ticket se convirtió en trabajo de proyecto y se cerró en soporte; el seguimiento continúa en el proyecto "
+              f"PR-{p.id} «{p.nombre}».\n{ficha}\nLo pasó: {actor.nombre if actor else 'Soporte'}.\n"
+              "El responsable del proyecto te dará seguimiento; si necesitas algo, escríbelo en el ticket.",
+              "Ver el ticket", al_actor=True, interesados=True)
+            pms = parametros.pm_proyectos(db)
+            if p.responsable and p.responsable not in pms:
+                pms.append(p.responsable)
+            correos = list(dict.fromkeys(u.email.lower() for u in pms
+                                         if u.activo and u.email and (not actor or u.id != actor.id)))
+            if correos:
+                out.append((correos, f"{t.folio} pasó a proyecto: PR-{p.id} {p.nombre}",
+                            f"{actor.nombre if actor else 'Soporte'} pasó el ticket {t.folio} a "
+                            f"{'un proyecto nuevo' if x.get('nuevo') else 'el proyecto'} PR-{p.id} «{p.nombre}». "
+                            f"El ticket quedó cerrado en soporte y su seguimiento es en el proyecto.\n{ficha}{plan}\n"
+                            f"Levantó: {t.autor.nombre if t.autor else '—'}\n"
+                            + ("Siguiente paso: completar objetivo, alcance, responsable y fechas del proyecto."
+                               if x.get("nuevo") else "Siguiente paso: planear el trabajo como tareas del proyecto."),
+                            "Abrir el proyecto", ligap))
     elif evento == "reabierto":
         a([t.asignado], f"{t.folio} reabierto", f"{actor.nombre} reabrió «{t.titulo}»: {x.get('motivo', '')}", "Ver el ticket")
         a([t.autor], f"{t.folio}: reabierto", f"{actor.nombre} reabrió el ticket: {x.get('motivo', '')}\n{ficha}",
@@ -176,9 +202,10 @@ def enviar(db: Session, evento: str, t: Ticket, actor: Usuario | None, **x) -> i
     """Envía los avisos del evento; un correo fallido no afecta al ticket. Regresa cuántos se enviaron."""
     enlace = f"{get_settings().base_url.rstrip('/')}/tickets/{t.id}"
     n = 0
-    for correos, asunto, cuerpo, boton in avisos(db, evento, t, actor, **x):
+    for item in avisos(db, evento, t, actor, **x):
+        correos, asunto, cuerpo, boton = item[:4]
         try:
-            correo.enviar(correos, asunto, cuerpo, enlace, boton=boton, pie=PIE, titulo="Soporte")
+            correo.enviar(correos, asunto, cuerpo, item[4] if len(item) > 4 else enlace, boton=boton, pie=PIE, titulo="Soporte")
             n += 1
         except Exception as e:  # noqa: BLE001
             log.warning("No se pudo avisar (%s) de %s a %s: %s", evento, t.folio, correos, e)

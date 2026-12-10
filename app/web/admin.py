@@ -277,6 +277,16 @@ async def guardar_parametros(request: Request, db: Session = Depends(get_db), u:
         k = p["clave"]
         if isinstance(p["default"], bool):
             nuevo = k in form
+        elif isinstance(p["default"], str):
+            if k not in form:
+                continue
+            nuevo = ", ".join(c.strip().lower() for c in str(form[k]).replace(";", ",").split(",") if c.strip())
+            if k == "proyectos_pm_correos" and nuevo:
+                validos = {x.email.lower() for x in db.scalars(select(Usuario).where(Usuario.activo.is_(True)))}
+                malos = [c for c in nuevo.split(", ") if c not in validos]
+                if malos:
+                    flash(request, f"Estos correos no son de usuarios activos: {', '.join(malos)}.", "error")
+                    return ir("/admin/parametros")
         elif k in form:
             try:
                 nuevo = int(str(form[k]))

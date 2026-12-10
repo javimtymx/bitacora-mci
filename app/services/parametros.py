@@ -27,6 +27,7 @@ DEFAULTS: dict[str, tuple[object, str, str]] = {
     "ticket_sla_horas_p4": (168, "Horas para resolver un ticket P4 (dudas y mejoras).", "tickets"),
     "ticket_ia_segundos": (25, "Segundos que se espera a GuardIA al levantar un ticket; si no responde, se pasa al formulario manual.", "tickets"),
     "investigaciones_por_semana": (3, "Máximo de investigaciones profundas (búsqueda web) que la IA puede ejecutar por semana en toda la empresa.", "ia"),
+    "proyectos_pm_correos": ("", "Correo(s) del PM de proyectos, separados por coma: recibe el aviso cuando un ticket pasa a proyecto.", "proyectos"),
     "auto_diagnostico_semanal": (False, "Generar cada lunes el diagnóstico de la IA para cada área.", "automatizacion"),
     "auto_plan_remediacion": (False, "Ejecutar sin aprobación las acciones del plan de remediación que propone la IA.", "automatizacion"),
 }
@@ -37,6 +38,16 @@ def get(db: Session, clave: str):
     if p is None:
         return DEFAULTS[clave][0]
     return p.valor.get("v")
+
+
+def pm_proyectos(db: Session) -> list:
+    """Usuarios activos configurados como PM de proyectos (parámetro proyectos_pm_correos)."""
+    from sqlalchemy import func, select
+    from ..models import Usuario
+    correos = [c.strip().lower() for c in str(get(db, "proyectos_pm_correos") or "").replace(";", ",").split(",") if c.strip()]
+    if not correos:
+        return []
+    return list(db.scalars(select(Usuario).where(func.lower(Usuario.email).in_(correos), Usuario.activo.is_(True))))
 
 
 def todos(db: Session) -> list[dict]:
@@ -56,6 +67,8 @@ def set_(db: Session, clave: str, valor, usuario_id: int | None, motivo: str) ->
         valor = str(valor).lower() in ("1", "true", "on", "si", "sí")
     elif isinstance(default, int):
         valor = int(valor)
+    elif isinstance(default, str):
+        valor = str(valor or "").strip()
     p = db.get(Parametro, clave)
     anterior = p.valor if p else None
     if p is None:
