@@ -21,6 +21,7 @@
 <div class="kan" id="kan">
 {% for clave, titulo, lista in columnas %}
   <div class="kcolum" data-estado="{{ clave }}" aria-label="{{ titulo }}"><h3><span>{{ titulo }}{% if clave == 'cerrado' and not buscar %} <span class="muted small" style="font-weight:600">· 7 días</span>{% endif %}</span><span class="muted">{{ lista|length }}</span></h3>
+  {% if clave == 'info' and lista %}<form method="post" action="/tickets-info/recordar"><button class="btn sm soft" style="width:100%" title="Correo a quienes levantaron los tickets y a sus jefes, con lo que se les pidió y los días que llevan esperando">{{ icon('mail', 14) }}Recordar información</button></form>{% endif %}
   {% if clave == 'revision' and lista %}<form method="post" action="/tickets-revision/recordar"><button class="btn sm soft" style="width:100%" title="Correo a quienes levantaron los tickets y a sus jefes, con la lista y los días que llevan resueltos">{{ icon('mail', 14) }}Recordar revisión</button></form>{% endif %}
   {% for t in lista %}{% set v = vence_en(t) %}{% set rev_ok = clave in ('revision', 'vobo') and puede_revisar(u, t) %}
     <div class="tkc" draggable="{{ 'true' if clave not in ('cerrado', 'revision', 'vobo', 'nuevo') or rev_ok else 'false' }}" data-id="{{ t.id }}" data-estado="{{ t.estado }}" data-folio="{{ t.folio }}"

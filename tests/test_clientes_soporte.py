@@ -250,3 +250,25 @@ def test_recurrencias_de_servicio(admin, db, fake):
     html = admin.get("/clientes/servicio").text
     assert "Frecuencia × impacto" in html and "Atacar ya" in html and "Crear alerta automática de rectificación" in html
     assert f"/clientes/pendientes/{ps[0].id}" in html and f"/clientes/agenda/{a.id}" in html
+
+
+def test_recordar_informacion_a_quien_levanto_y_su_jefe(admin, db, monkeypatch):
+    from app.services import correo
+    enviados = []
+    monkeypatch.setattr(correo, "enviar", lambda para, asunto, cuerpo, enlace=None, **kw: enviados.append(
+        {"para": para, "asunto": asunto, "tabla": kw.get("tabla")}) or "simulado")
+    jm, manuel = _u(db, "jmartinez@onecore.mx"), _u(db, "mcoronado@onecore.mx")
+    manuel.jefe_id = _u(db, "mpineda@onecore.mx").id
+    t = tk.crear(db, manuel, {"descripcion": "No se generan los reportes de descargos del cliente Toyota", "producto": "CIVA",
+                              "tipo": "error", "impacto": "afecta", "titulo": "CIVA: reportes"}, [], validacion="completo",
+                 faltantes=[], conversacion=[], prompt_version=None)
+    tk.triage(db, jm, t, "P3", jm)
+    tk.pedir_info(db, jm, t, "Comparte el pedimento y la captura del error que te sale")
+    db.commit()
+    assert "Recordar información" in admin.get("/tickets-tablero").text
+    enviados.clear()
+    admin.post("/tickets-info/recordar")
+    assert {e["para"][0] for e in enviados} == {"mcoronado@onecore.mx", "mpineda@onecore.mx"}
+    tabla = enviados[0]["tabla"]
+    assert tabla["columnas"][2] == "Qué se necesita" and tabla["filas"][0][0] == t.folio
+    assert "pedimento" in tabla["filas"][0][2] and tabla["filas"][0][4] == jm.nombre and tabla["filas"][0][5].endswith(f"/tickets/{t.id}")

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import TICKET_CIERRES, TICKET_IMPACTOS, TICKET_TIPOS, Ticket, Usuario
+from ..models import TICKET_CIERRES, TICKET_IMPACTOS, TICKET_TIPOS, Ticket, Usuario, utcnow
 from . import accesos, correo
 
 log = logging.getLogger("bitacora.tickets.correo")
@@ -260,4 +260,57 @@ def recordar_revision(db: Session, actor: Usuario | None) -> int:
             n += 1
         except Exception as e:  # noqa: BLE001
             log.warning("No se pudo enviar el recordatorio de revisión a %s: %s", u.email, e)
+    return n
+
+
+def recordar_info(db: Session, actor: Usuario | None) -> int:
+    """«Recordar información»: a cada persona que levantó tickets en «Esperando información», y a su jefe directo, una tabla
+    con el ticket, lo que se le pidió, los días que lleva esperando, el ingeniero y la liga. Regresa cuántos correos salieron."""
+    from ..models import TicketComentario
+    base = get_settings().base_url.rstrip("/")
+    tickets = list(db.scalars(select(Ticket).where(Ticket.estado == "info").order_by(Ticket.id)))
+
+    def pedido(t):
+        return db.scalar(select(TicketComentario).where(TicketComentario.ticket_id == t.id, TicketComentario.tipo == "pedir_info")
+                         .order_by(TicketComentario.id.desc()).limit(1))
+
+    info = {}
+    for t in tickets:
+        c = pedido(t)
+        desde = c.creado if c else t.actualizado
+        info[t.id] = ((c.texto if c else "")[:220], max(0, (utcnow() - desde).days) if desde else 0,
+                      c.autor.nombre if c and c.autor else (t.asignado.nombre if t.asignado else "—"))
+    por_persona: dict[int, list[Ticket]] = {}
+    for t in tickets:
+        por_persona.setdefault(t.creado_por, []).append(t)
+    por_jefe: dict[int, list[Ticket]] = {}
+    for uid, ts in por_persona.items():
+        u = db.get(Usuario, uid)
+        if u and u.jefe_id:
+            por_jefe.setdefault(u.jefe_id, []).extend(ts)
+
+    def fila(t):
+        q, dias, quien = info[t.id]
+        return [t.folio, (t.titulo or "")[:120] + (f" · {t.autor.nombre}" if t.autor else ""), q or "—", dias, quien,
+                f"{base}/tickets/{t.id}"]
+
+    columnas = ["Ticket", "Descripción", "Qué se necesita", "Días esperando", "Lo pidió", "Liga"]
+    n = 0
+    for uid, ts in list(por_persona.items()) + [(j, ts) for j, ts in por_jefe.items()]:
+        u = db.get(Usuario, uid)
+        if not (u and u.activo and u.email):
+            continue
+        propio = uid in por_persona and ts is por_persona[uid]
+        ts = sorted(ts, key=lambda t: -info[t.id][1])
+        cuerpo = ((f"Tienes {len(ts)} ticket(s) detenidos porque soporte necesita información tuya. Entra a cada uno y "
+                   "responde en la conversación: al contestar, el ticket regresa a su flujo.") if propio else
+                  (f"Tu equipo tiene {len(ts)} ticket(s) detenidos esperando información de quien los levantó. "
+                   "Ayúdanos a que respondan para poder avanzar."))
+        try:
+            correo.enviar([u.email], f"Recordatorio: {len(ts)} ticket(s) esperan tu información", cuerpo, f"{base}/tickets",
+                          boton="Ver mis tickets", pie=PIE, titulo="Soporte",
+                          tabla={"columnas": columnas, "filas": [fila(t) for t in ts], "enlace": 5})
+            n += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning("No se pudo enviar el recordatorio de información a %s: %s", u.email, e)
     return n

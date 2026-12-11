@@ -497,6 +497,26 @@ def recordar_revision(request: Request, bg: BackgroundTasks, db: Session = Depen
     return ir(destino if "/tickets" in destino else "/tickets-tablero")
 
 
+@router.post("/tickets-info/recordar")
+def recordar_info(request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), u: Usuario = Depends(usuario_actual)):
+    _exigir(u, "tickets-tablero")
+    n_t = db.query(Ticket).filter(Ticket.estado == "info").count()
+    if not n_t:
+        flash(request, "No hay tickets esperando información.", "error")
+    else:
+        bg.add_task(_recordar_info_en_fondo, u.id)
+        flash(request, f"Se envía el recordatorio de {n_t} ticket(s) esperando información a quienes los levantaron y a sus jefes.")
+    destino = request.headers.get("referer") or "/tickets-tablero"
+    return ir(destino if "/tickets" in destino else "/tickets-tablero")
+
+
+def _recordar_info_en_fondo(uid: int) -> None:
+    from ..db import SessionLocal
+    from ..services import tickets_correo
+    with SessionLocal() as db:
+        tickets_correo.recordar_info(db, db.get(Usuario, uid))
+
+
 def _recordar_en_fondo(uid: int) -> None:
     from ..db import SessionLocal
     from ..services import tickets_correo
